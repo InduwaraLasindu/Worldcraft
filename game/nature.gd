@@ -68,6 +68,8 @@ func attach_turf(parent: Node3D, patches: Array, reach: float) -> int:
 		RenderingServer.multimesh_set_buffer(batch.get_rid(), buffer)
 		var patch := MultiMeshInstance3D.new()
 		patch.multimesh = batch
+		# Keep the grass LOD distances useful at both desktop and UHD sizes.
+		patch.lod_bias = minf(1.0, 720.0 / maxf(1.0, parent.get_viewport().get_visible_rect().size.y))
 		patch.visibility_range_end = reach + 24.0
 		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		patch.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
@@ -75,25 +77,33 @@ func attach_turf(parent: Node3D, patches: Array, reach: float) -> int:
 	return total
 
 
+func set_distant_atlas(data: Dictionary) -> void:
+	var size: Vector2i = data.impostor_atlas_size
+	var image := Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBA8, data.impostors)
+	image.generate_mipmaps()
+	var atlas := ImageTexture.create_from_image(image)
+	distant_meshes.clear()
+	for family in data.impostor_sizes.size():
+		var box: Vector2 = data.impostor_sizes[family]
+		var tool := start()
+		var side := Vector3.RIGHT * box.x * 0.5
+		var top := Vector3.UP * box.y
+		var points := [-side, side, side + top, -side + top]
+		var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+		for index: int in [0, 2, 1, 0, 3, 2]:
+			vertex(tool, points[index], Vector3.FORWARD, uv[index], 1.0)
+		var mesh := tool.commit()
+		var material: ShaderMaterial = material_library.distant_canopy[family]
+		material.set_shader_parameter("crown_atlas", atlas)
+		mesh.surface_set_material(0, material)
+		mesh.custom_aabb = AABB(Vector3(-side.x, 0, -side.x), Vector3(box.x, box.y, box.x))
+		distant_meshes.append(mesh)
+
+
 func attach_distant(parent: Node3D, packets: Array) -> int:
 	var total := 0
 	for packet: Dictionary in packets:
 		var kind: int = packet.species
-		if distant_meshes.is_empty():
-			for family in 2:
-				var tool := start()
-				var height := 18.6 if family == 1 else 15.0
-				var radius := 4.9 if family == 1 else 6.1
-				for angle in [0.0, PI / 2.0]:
-					var side := Vector3(cos(angle), 0.0, sin(angle)) * radius
-					var normal := side.normalized().cross(Vector3.UP).lerp(Vector3.UP, 0.55).normalized()
-					var points := [-side, side, side + Vector3.UP * height, -side + Vector3.UP * height]
-					var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-					for index: int in [0, 2, 1, 0, 3, 2]:
-						vertex(tool, points[index], normal, uv[index], 1.0)
-				var mesh := tool.commit()
-				mesh.surface_set_material(0, material_library.distant_canopy[family])
-				distant_meshes.append(mesh)
 		var buffer: PackedFloat32Array = packet.buffer
 		var batch := MultiMesh.new()
 		batch.transform_format = MultiMesh.TRANSFORM_3D
@@ -114,17 +124,19 @@ func _turf_geometry(rng: RandomNumberGenerator) -> ArrayMesh:
 	var geometry := start()
 	var crowns: Array[Vector3] = [Vector3.ZERO]
 	var rotation := rng.randf() * TAU
-	for i in 3:
-		var angle := rotation + i * TAU / 3.0 + rng.randf_range(-0.44, 0.44)
-		crowns.append(Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(0.24, 0.45))
+	for i in 7:
+		var angle := rotation + i * TAU / 7.0 + rng.randf_range(-0.24, 0.24)
+		crowns.append(Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(0.23, 0.44))
+	var medium := PackedInt32Array()
+	var far := PackedInt32Array()
 	var block := 0
-	for blade in 32:
+	for blade in 72:
 		var angle := TAU * rng.randf()
 		var outward := Vector3(cos(angle), 0.0, sin(angle))
-		var root := crowns[blade % 4] + outward * (0.12 * sqrt(rng.randf())) - Vector3.UP * 0.027
-		var w := Vector3(-outward.z, 0.0, outward.x) * rng.randf_range(0.004, 0.011)
-		var h := lerpf(0.19, 0.69, pow(rng.randf(), 1.45))
-		var curl := h * rng.randf_range(0.27, 1.04)
+		var root := crowns[blade % crowns.size()] + outward * (0.16 * sqrt(rng.randf())) - Vector3.UP * 0.026
+		var w := Vector3(-outward.z, 0.0, outward.x) * rng.randf_range(0.0025, 0.008)
+		var h := lerpf(0.23, 0.76, pow(rng.randf(), 1.52))
+		var curl := h * rng.randf_range(0.18, 0.83)
 		var middle := root + Vector3.UP * h * 0.63 + outward * curl * 0.24
 		var tip := root + Vector3.UP * h + outward * curl
 		var n := (Vector3.UP * 0.72 + outward * 0.62).normalized()
@@ -136,8 +148,13 @@ func _turf_geometry(rng: RandomNumberGenerator) -> ArrayMesh:
 		vertex(geometry, tip, n, Vector2(0.5, 1.0), hue)
 		for i: int in [0, 1, 2, 1, 3, 2, 2, 3, 4]:
 			geometry.add_index(block + i)
+			if blade < 36:
+				medium.append(block + i)
+		if blade < 20:
+			far.append_array(PackedInt32Array([block, block + 1, block + 4]))
 		block += 5
-	var mesh := geometry.commit()
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, geometry.commit_to_arrays(), [], {0.046: medium, 0.096: far})
 	mesh.surface_set_material(0, material_library.turf)
 	return mesh
 

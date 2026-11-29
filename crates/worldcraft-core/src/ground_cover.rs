@@ -213,7 +213,7 @@ pub fn grass(
     if settings.preset == Preset::Empty || settings.vegetation == 0.0 {
         return patches;
     }
-    const STRIDE: i64 = 152;
+    const STRIDE: i64 = 216;
     const STEP: f64 = 128.0 / STRIDE as f64;
     let [ox, oz] = coord.origin();
     let seed = settings.seed ^ 0x6323_c8a4;
@@ -229,8 +229,8 @@ pub fn grass(
             let lush = f64::from(
                 habitat.weight(Biome::Grassland)
                     + habitat.weight(Biome::Meadow)
-                    + habitat.weight(Biome::Forest) * 0.92
-                    + habitat.weight(Biome::BirchForest) * 0.95
+                    + habitat.weight(Biome::Forest) * 0.98
+                    + habitat.weight(Biome::BirchForest)
                     + habitat.weight(Biome::Conifer) * 0.62
                     + habitat.weight(Biome::Rainforest) * 0.65
                     + habitat.weight(Biome::Wetland) * 0.65
@@ -243,7 +243,7 @@ pub fn grass(
             } else {
                 sample.vegetation
             };
-            let chance = (lush * cover * (1.05 + microclimate)).clamp(0.0, 0.98);
+            let chance = (lush * cover * (1.24 + microclimate * 1.07)).clamp(0.0, 0.98);
             if chance < 0.083 {
                 continue;
             }

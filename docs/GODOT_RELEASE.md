@@ -1,4 +1,4 @@
-# Worldcraft 0.2.0-alpha.16
+# Worldcraft 0.2.0-alpha.17
 
 This desktop alpha uses Godot Forward+ and the Rust Worldcraft generator.
 Choose one of eleven presets or reuse a seed. The game starts in a seeded
@@ -6,11 +6,22 @@ Temperate wilderness world.
 Existing world files, including baked learned regions and saved edits, can be
 opened from the Load dialog.
 
-On Windows 10 or 11, run **Worldcraft-Setup-0.2.0-alpha.16.exe** and launch
+On Windows 10 or 11, run **Worldcraft-Setup-0.2.0-alpha.17.exe** and launch
 Worldcraft from the Start menu. The installer works per user. For the portable
 build, extract the entire Windows ZIP and open **Worldcraft.exe** in the
 extracted folder. Use a current graphics driver with Vulkan support for
 Forward+ rendering.
+
+## Woodland foliage and grass
+
+- Distant silhouettes use eight seeded views of the same procedural branch
+  and foliage meshes used nearby. Godot blends adjacent views on one
+  upright quad per tree. Each world builds a shared, mipmapped atlas on
+  the terrain worker for all five tree families.
+- Dense grass uses a tighter placement grid, slender bent blades, and
+  translucent yellow-green tips in sunlight. Tuft geometry drops from 72
+  blades near the player to 36 and 20 farther away. The ground material uses
+  a softer rooted-grass layer where it meets the blades.
 
 ## Terrain and streaming performance
 

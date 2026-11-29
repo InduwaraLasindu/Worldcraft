@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicI64, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, OnceLock,
     },
     thread::JoinHandle,
 };
@@ -19,6 +19,7 @@ use worldcraft_core::{
 };
 
 mod terrain3d_bridge;
+mod tree_impostors;
 
 struct WorldcraftExtension;
 
@@ -29,7 +30,7 @@ const MAX_JOBS: usize = 4;
 
 enum Region {
     Tile(ChunkKey, u8),
-    Horizon(ChunkCoord, i64, f64),
+    Horizon(ChunkCoord, i64, f64, Option<Arc<[u8]>>),
 }
 
 struct Job {
@@ -46,6 +47,7 @@ struct Completed {
     mesh: MeshData,
     nature: BTreeMap<(u8, u8), Vec<f32>>,
     turf: Vec<Vec<f32>>,
+    impostors: Option<tree_impostors::Impostors>,
 }
 
 fn build(job: Job) -> Completed {
@@ -127,9 +129,10 @@ fn build(job: Job) -> Completed {
                 mesh,
                 nature,
                 turf,
+                impostors: None,
             }
         }
-        Region::Horizon(coord, radius, reach) => Completed {
+        Region::Horizon(coord, radius, reach, foliage) => Completed {
             coord,
             lod: 3,
             horizon: true,
@@ -137,6 +140,8 @@ fn build(job: Job) -> Completed {
             mesh: worldcraft_core::vista::build_habitat_vista(&generator, coord, radius, reach),
             nature: distant_forest(&generator, coord, radius, reach.min(1730.0)),
             turf: Vec::new(),
+            impostors: foliage
+                .map(|leaves| tree_impostors::bake(generator.settings().seed, &leaves)),
         },
     }
 }
@@ -157,7 +162,7 @@ fn distant_forest(
     let [origin_x, origin_z] = center.origin();
     let focus_x = origin_x + CHUNK_SIZE * 0.5;
     let focus_z = origin_z + CHUNK_SIZE * 0.5;
-    const SPACING: f64 = 15.5;
+    const SPACING: f64 = 12.2;
     let min = |v: f64| ((v - reach) / SPACING).floor() as i64;
     let max = |v: f64| ((v + reach) / SPACING).ceil() as i64;
     for iz in min(focus_z)..=max(focus_z) {
@@ -167,7 +172,9 @@ fn distant_forest(
                 (ix as f64 + random(1)) * SPACING,
                 (iz as f64 + random(2)) * SPACING,
             );
-            if (x - focus_x).hypot(z - focus_z) > reach
+            let distance_sq = (x - focus_x).powi(2) + (z - focus_z).powi(2);
+            if distance_sq > reach * reach
+                || (distance_sq > 1_100.0_f64.powi(2) && random(9) > 0.55)
                 || ChunkCoord::at(x, z).distance(center) <= inner
             {
                 continue;
@@ -189,10 +196,13 @@ fn distant_forest(
             if slope_x.hypot(slope_z) > 0.79 {
                 continue;
             }
-            let pine =
-                canopy_species(&blend, sample.temperature, random(4) as f32) == Species::Pine;
+            let species = canopy_species(&blend, sample.temperature, random(4) as f32);
+            let Some(family) = Species::TREES.iter().position(|&tree| tree == species) else {
+                continue;
+            };
+            let shape = trees::shape(trees::recipe(settings.seed, family, x, z));
             instance_transform(
-                result.entry((u8::from(pine), 0)).or_default(),
+                result.entry((family as u8, 0)).or_default(),
                 [
                     (x - origin_x) as f32,
                     sample.height as f32 - 2.8,
@@ -202,7 +212,7 @@ fn distant_forest(
                 (0.62 + random(5) * 0.86) as f32,
                 (random(6) * std::f64::consts::TAU) as f32,
                 0,
-                None,
+                Some(shape),
             );
         }
     }
@@ -311,6 +321,8 @@ struct WorldcraftNative {
     epoch: i64,
     history: EditHistory,
     cache_dir: Option<PathBuf>,
+    foliage: OnceLock<Arc<[u8]>>,
+    sent_impostors: bool,
 }
 
 #[godot_api]
@@ -347,6 +359,8 @@ impl IRefCounted for WorldcraftNative {
             epoch: 0,
             history: EditHistory::default(),
             cache_dir: None,
+            foliage: OnceLock::new(),
+            sent_impostors: false,
         }
     }
 }
@@ -371,6 +385,10 @@ impl WorldcraftNative {
         if let Some(cache) = &self.cache_dir {
             generator.set_region_cache_dir(cache.clone());
         }
+        if self.world.settings.seed != world.settings.seed {
+            self.foliage.take();
+        }
+        self.sent_impostors = false;
         self.history = EditHistory::from_transactions(world.edits.clone());
         self.world = world;
         self.generator = Arc::new(generator);
@@ -397,6 +415,11 @@ impl WorldcraftNative {
         }
         self.jobs += 1;
         true
+    }
+
+    fn foliage_texture(&self) -> &Arc<[u8]> {
+        self.foliage
+            .get_or_init(|| trees::foliage_atlas(self.world.settings.seed).into())
     }
 
     fn apply_history(&mut self) {
@@ -626,10 +649,13 @@ impl WorldcraftNative {
 
     #[func]
     fn request_horizon(&mut self, x: i64, z: i64, radius: i64, reach: f64) -> bool {
+        let foliage = (!self.sent_impostors && self.world.settings.vegetation >= 0.07)
+            .then(|| Arc::clone(self.foliage_texture()));
         self.request(Region::Horizon(
             ChunkCoord { x, z },
             radius.clamp(1, 6),
             reach.clamp(1024.0, 16384.0),
+            foliage,
         ))
     }
 
@@ -663,6 +689,26 @@ impl WorldcraftNative {
             data.set("lod", i64::from(result.lod));
             data.set("horizon", result.horizon);
             data.set("nature", &nature.to_variant());
+            if let Some(impostors) = result.impostors {
+                self.sent_impostors = true;
+                let sizes: PackedVector2Array = impostors
+                    .sizes
+                    .into_iter()
+                    .map(|[width, height]| Vector2::new(width, height))
+                    .collect();
+                data.set(
+                    "impostors",
+                    &PackedByteArray::from(impostors.pixels.as_slice()).to_variant(),
+                );
+                data.set("impostor_sizes", &sizes.to_variant());
+                data.set(
+                    "impostor_atlas_size",
+                    Vector2i::new(
+                        tree_impostors::ATLAS_WIDTH as i32,
+                        tree_impostors::ATLAS_HEIGHT as i32,
+                    ),
+                );
+            }
             let turf: Array<PackedFloat32Array> = result
                 .turf
                 .iter()
@@ -721,7 +767,7 @@ impl WorldcraftNative {
 
     #[func]
     fn tree_atlas(&self) -> PackedByteArray {
-        PackedByteArray::from(trees::foliage_atlas(self.world.settings.seed).as_slice())
+        PackedByteArray::from(self.foliage_texture().as_ref())
     }
 
     #[func]

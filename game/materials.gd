@@ -70,7 +70,8 @@ func initialize(seed_value: int) -> void:
 	sea = make(SHORE_WATER)
 	lake = make(SHORE_WATER, {"lake": 1.0})
 	turf = make(TURF)
-	distant_canopy = [make(DISTANT_TREE), make(DISTANT_TREE, {"conifer": true})]
+	for family in heights.size():
+		distant_canopy.append(make(DISTANT_TREE, {"family": family, "pigment": palette[family]}))
 	fog = make(FOG)
 	plunge = make(FOG, {"plunge": true})
 	sky = make(SKY)
@@ -79,7 +80,7 @@ func initialize(seed_value: int) -> void:
 func make(shader_resource: Shader, params := {}) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = shader_resource
-	if shader_resource != CANOPY && shader_resource != TURF:
+	if shader_resource != CANOPY && shader_resource != TURF && shader_resource != DISTANT_TREE:
 		material.set_shader_parameter("ground_field", field)
 		material.set_shader_parameter("seed_shift", seed_shift)
 		maps.append(material)

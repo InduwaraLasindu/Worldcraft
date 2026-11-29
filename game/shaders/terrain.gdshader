@@ -97,6 +97,10 @@ void fragment() {
         vec3 quartz = vec3(0.46, 0.325, 0.188)
             * (0.57 + 0.34 * exposure + 0.24 * coarse + 0.044 * dune_ripple * detail);
         soil = mix(soil, quartz, sand * 0.83);
+        float turf = green * (1.0 - rock) * (1.0 - sand) * float(surface_type == 0)
+            * smoothstep(0.24, 0.58, 0.60 * coarse + 0.40 * exposure);
+        vec3 roots = mix(vec3(0.038, 0.060, 0.011), vec3(0.105, 0.128, 0.025), fine);
+        soil = mix(soil, roots, turf * 0.89);
 
         vec3 rock_color = mix(vec3(0.095, 0.084, 0.072), vec3(0.31, 0.28, 0.239), plate);
         rock_color *= 0.72 + 0.42 * exposure + 0.14 * fine - 0.27 * fracture;
@@ -114,6 +118,7 @@ void fragment() {
 
         float soil_height = fine * 0.012 + gravel * 0.009
             + detail * (grit_field * 0.0017 + sand * dune_ripple * 0.0015);
+        soil_height *= 1.0 - turf * 0.57;
         float stone_height = 0.052 * plate - 0.028 * fracture + 0.016 * fine;
         float height = mix(soil_height, stone_height, rock) * mix(1.0, 0.24, snow);
         NORMAL = relief_normal(NORMAL, VERTEX, height * relief);

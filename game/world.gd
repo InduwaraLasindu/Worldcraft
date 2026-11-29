@@ -439,6 +439,8 @@ func _stream() -> void:
 		var key := Vector2i(data.x, data.z)
 		if data.horizon:
 			horizon_pending = false
+			if data.has("impostors"):
+				nature.set_distant_atlas(data)
 			if key == center && requested_coverage == coverage:
 				if horizon != null:
 					horizon.queue_free()
@@ -957,6 +959,7 @@ func _check_audit() -> void:
 			"generator_version": local.generator_version,
 			"scenery_objects": scenery.x, "scenery_batches": scenery.y, "scenery_kinds": kinds,
 			"grass_tufts": turf, "inland_lakes": lake_nodes.size(), "distant_trees": distant_trees,
+			"impostor_families": nature.distant_meshes.size(),
 			"river": river != null, "spray": plunge_spray != null, "texture_side": materials.active_side,
 			"gi": environment.sdfgi_enabled, "volumetrics": environment.volumetric_fog_enabled,
 			"sun_energy": sun.light_energy, "sun_elevation": _sun_direction().y,

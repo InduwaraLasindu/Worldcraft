@@ -1,5 +1,17 @@
 # Agent handoff: adaptive renderer and cinematic world program
 
+## Woodland foliage and grass · alpha.17
+
+The horizon worker projects each tree family's procedural wood and foliage
+meshes into eight views. It applies the same seeded leaf mask as the detailed
+meshes. Godot receives the atlas once per world and reuses it across the
+camera-facing distant instances. The shader blends neighboring views and
+reconstructs crown normals for environmental light.
+
+Turf has a tighter seed-driven grid and shared indexed meshes with three
+blade counts. Grass roots blend into vegetation-weighted ground materials.
+The nearby trees retain their original geometry.
+
 ## Terrain and stream optimization · alpha.16
 
 Thermal relaxation stages three flux rows and computes the next row's flux

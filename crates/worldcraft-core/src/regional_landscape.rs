@@ -1,6 +1,6 @@
 //! Seeded geomorphology shared by exploration and offline tools.
 use crate::{
-    config::REGIONAL_GENERATOR_VERSION,
+    config::{MAX_WORLD_COORD, REGIONAL_GENERATOR_VERSION},
     macro_oracle::{MacroOracleError, TectonicClimateOracle},
     region_cache::{RegionCache, RegionCacheKey},
     terrain_region::{
@@ -141,6 +141,11 @@ impl RegionalLandscape {
     }
 
     fn cached_for_point(&self, x: f64, z: f64) -> Option<Arc<TerrainRegion>> {
+        const EDGE: f64 = MAX_WORLD_COORD - 2.0 * (REGION_SIZE_M + REGION_PADDING_M) as f64;
+        if x.abs().max(z.abs()) > EDGE {
+            let owner = RegionCoord::at(x, z);
+            return self.cached(|region| region.coord == owner);
+        }
         // The inner half of the padding lies beyond the dependency radius of
         // detail and thermal transport, so it agrees with its neighbor's core.
         self.cached(|region| {

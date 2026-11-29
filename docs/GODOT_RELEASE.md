@@ -1,4 +1,4 @@
-# Worldcraft 0.2.0-alpha.17
+# Worldcraft 0.2.0-alpha.18
 
 This desktop alpha uses Godot Forward+ and the Rust Worldcraft generator.
 Choose one of eleven presets or reuse a seed. The game starts in a seeded
@@ -6,11 +6,28 @@ Temperate wilderness world.
 Existing world files, including baked learned regions and saved edits, can be
 opened from the Load dialog.
 
-On Windows 10 or 11, run **Worldcraft-Setup-0.2.0-alpha.17.exe** and launch
+On Windows 10 or 11, run **Worldcraft-Setup-0.2.0-alpha.18.exe** and launch
 Worldcraft from the Start menu. The installer works per user. For the portable
 build, extract the entire Windows ZIP and open **Worldcraft.exe** in the
 extracted folder. Use a current graphics driver with Vulkan support for
 Forward+ rendering.
+
+## Path-traced lighting preview
+
+- Press **F8** in the world to freeze the current camera and let the image
+  accumulate. Press **F8** or **Esc** to resume. High and Ultra retain
+  real-time SDFGI during exploration when Global illumination is enabled.
+- The preview traces five light bounces through a snapshot of the seeded
+  terrain, nearby trees, grass, and water. It evaluates shadows from a finite
+  solar disk, sky and surface bounce light, GGX reflections, thin foliage
+  transmission, and water refraction and absorption. Its material set and
+  scene radius are bounded separately from the full raster scene.
+- Vulkan ray queries use acceleration structures on compatible GPUs. The
+  same integrator runs with a compute BVH on other Forward+ Vulkan devices.
+  Release checks compile the ray-query shader and render a compute capture.
+  Hardware ray-query execution and frame rates require physical GPU testing.
+- The preview renders at up to 768 pixels wide, with a lower budget selected
+  on software Vulkan. Native 4K remains available for real-time exploration.
 
 ## Woodland foliage and grass
 
@@ -145,16 +162,16 @@ Forward+ rendering.
   terrain and habitat changes or undo and redo a stroke. Press F to recapture
   the mouse while editing.
 
-This release is an environment rendering preview. Hardware ray-traced lighting,
-DLSS integration, terrain export and in-app learned model generation remain
-outside the Godot client. Software Vulkan captures measure visual integration.
-Gaming frame-rate certification requires physical graphics hardware.
+This release is an environment rendering preview. Software Vulkan captures
+verify visual integration. Gaming frame-rate certification requires physical
+graphics hardware.
 
 ## Rendering references
 
 - [Godot material and subsurface documentation](https://docs.godotengine.org/en/stable/tutorials/3d/standard_material_3d.html)
 - [Godot volumetric fog and fog volumes](https://docs.godotengine.org/en/stable/tutorials/3d/volumetric_fog.html)
 - [Godot freely moving global illumination](https://docs.godotengine.org/en/stable/tutorials/3d/global_illumination/using_sdfgi.html)
+- [Godot RenderingDevice and Vulkan acceleration structures](https://docs.godotengine.org/en/stable/classes/class_renderingdevice.html)
 - [Godot MultiMesh batching and linear instance buffers](https://docs.godotengine.org/en/stable/tutorials/performance/using_multimesh.html)
 - [Godot sky shader subpasses](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/sky_shader.html)
 - [Godot tone mapping and aerial perspective](https://docs.godotengine.org/en/stable/classes/class_environment.html)

@@ -19,6 +19,7 @@ use worldcraft_core::{
 };
 
 mod terrain3d_bridge;
+mod trace_scene;
 mod tree_impostors;
 
 struct WorldcraftExtension;
@@ -31,6 +32,7 @@ const MAX_JOBS: usize = 4;
 enum Region {
     Tile(ChunkKey, u8),
     Horizon(ChunkCoord, i64, f64, Option<Arc<[u8]>>),
+    Trace([f64; 2], bool, i64),
 }
 
 struct Job {
@@ -48,6 +50,7 @@ struct Completed {
     nature: BTreeMap<(u8, u8), Vec<f32>>,
     turf: Vec<Vec<f32>>,
     impostors: Option<tree_impostors::Impostors>,
+    trace: Option<(trace_scene::TraceScene, i64)>,
 }
 
 fn build(job: Job) -> Completed {
@@ -130,6 +133,7 @@ fn build(job: Job) -> Completed {
                 nature,
                 turf,
                 impostors: None,
+                trace: None,
             }
         }
         Region::Horizon(coord, radius, reach, foliage) => Completed {
@@ -142,6 +146,18 @@ fn build(job: Job) -> Completed {
             turf: Vec::new(),
             impostors: foliage
                 .map(|leaves| tree_impostors::bake(generator.settings().seed, &leaves)),
+            trace: None,
+        },
+        Region::Trace(eye, hardware, ticket) => Completed {
+            coord: ChunkCoord::at(eye[0], eye[1]),
+            lod: 0,
+            horizon: false,
+            epoch,
+            mesh: MeshData::default(),
+            nature: BTreeMap::new(),
+            turf: Vec::new(),
+            impostors: None,
+            trace: Some((trace_scene::build(&generator, eye, hardware), ticket)),
         },
     }
 }
@@ -660,6 +676,17 @@ impl WorldcraftNative {
     }
 
     #[func]
+    fn request_trace(&mut self, x: f64, z: f64, hardware: bool, ticket: i64) -> bool {
+        if ![x, z]
+            .iter()
+            .all(|v| v.is_finite() && v.abs() <= worldcraft_core::config::MAX_WORLD_COORD)
+        {
+            return false;
+        }
+        self.request(Region::Trace([x, z], hardware, ticket))
+    }
+
+    #[func]
     fn poll_chunk(&mut self) -> VarDictionary {
         while let Ok(result) = self.results.try_recv() {
             self.jobs -= 1;
@@ -668,6 +695,29 @@ impl WorldcraftNative {
             };
             if result.epoch != self.epoch {
                 continue;
+            }
+            if let Some((trace, ticket)) = result.trace {
+                let mut data = VarDictionary::new();
+                data.set("trace_ticket", ticket);
+                data.set("trace_x", trace.origin[0]);
+                data.set("trace_z", trace.origin[1]);
+                data.set(
+                    "triangles",
+                    &PackedByteArray::from(trace.triangles.as_slice()).to_variant(),
+                );
+                data.set(
+                    "nodes",
+                    &PackedByteArray::from(trace.nodes.as_slice()).to_variant(),
+                );
+                data.set(
+                    "vertices",
+                    &PackedByteArray::from(trace.vertices.as_slice()).to_variant(),
+                );
+                data.set(
+                    "leaf_texture",
+                    &PackedByteArray::from(self.foliage_texture().as_ref()).to_variant(),
+                );
+                return data;
             }
             let mut data = mesh_packet(result.mesh);
             let nature: Array<VarDictionary> = result

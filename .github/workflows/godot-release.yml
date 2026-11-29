@@ -130,6 +130,10 @@ jobs:
           render estuary 800x500 1024 --seed 331 --preset 8 --hour 9.5 --clear-air --rise 5 --pitch -15
           render regional 800x500 2048 --regional --seed 42 --preset 0 --hour 8.4 --clear-air --rise 62 --pitch -10
           python -c 'import json,sys; x=json.loads(sys.stdin.read()); assert x["generator_version"] == 6 and x["terrain_tiles"] == 9 and x["horizon"]' < <(sed -n 's/^WORLDCRAFT_AUDIT //p' dist/regional.log)
+          timeout 260s xvfb-run -a -s '-screen 0 640x360x24' dist/package/Worldcraft.x86_64 --resolution 640x360 --audio-driver Dummy -- --audit --trace --seed 421 --preset 0 --hour 7.7 --yaw -88 --pitch -5 --clear-air --image "$PWD/dist/woodland-traced.png" 2>&1 | tee dist/woodland-traced.log
+          python -c 'import json,sys; frame=json.loads(sys.stdin.read()); assert (frame["width"], frame["height"], frame["samples"], frame["bounces"]) == (640, 360, 8, 5)' < <(sed -n 's/^WORLDCRAFT_TRACE //p' dist/woodland-traced.log)
+          test -s dist/woodland-traced.png
+          if grep -E 'SCRIPT ERROR|SHADER ERROR|^ERROR:' dist/woodland-traced.log; then exit 1; fi
           render woodland-4k 3840x2160 4096 --uhd --seed 421 --preset 0 --hour 7.5 --yaw -100 --pitch -3
           python -c 'import json,sys; scene=json.loads(sys.stdin.read()); assert (scene["output_width"], scene["output_height"], scene["render_scale"], scene["texture_side"]) == (3840, 2160, 1.0, 4096) and scene["volumetrics"]' < <(sed -n 's/^WORLDCRAFT_AUDIT //p' dist/woodland-4k.log)
       - uses: actions/upload-artifact@v4

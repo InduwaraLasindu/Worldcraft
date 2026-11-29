@@ -1,5 +1,16 @@
 # Agent handoff: adaptive renderer and cinematic world program
 
+## Progressive path-traced lighting · alpha.18
+
+F8 freezes exploration and queues a bounded geometry snapshot on the terrain
+worker. Rust packs nearby generated terrain, trees, turf, water, and a BVH.
+The photo preview uses a local Vulkan rendering device on its own thread.
+One integrator handles hardware ray queries and the compute traversal, alpha
+tests leaf geometry, and accumulates five bounces in scene-linear HDR before
+tone mapping. Raster exploration retains Forward+ SDFGI. The Linux gallery
+checks an exported five-bounce capture on software Vulkan and compiles the
+hardware shader. Physical GPU execution is pending verification.
+
 ## Woodland foliage and grass · alpha.17
 
 The horizon worker projects each tree family's procedural wood and foliage

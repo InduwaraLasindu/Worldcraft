@@ -1,0 +1,313 @@
+#version 460
+#ifdef HARDWARE_RAYS
+#extension GL_EXT_ray_query : require
+#endif
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+struct Triangle {
+    vec4 a;
+    vec4 b;
+    vec4 c;
+    vec4 surface;
+    vec4 uv_ab;
+    vec4 uv_c;
+};
+struct Hit {
+    int triangle;
+    float distance;
+    vec2 barycentric;
+};
+layout(set = 0, binding = 0, std430) readonly buffer Geometry { Triangle triangles[]; };
+#ifdef HARDWARE_RAYS
+layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
+#else
+struct Node { vec4 low; vec4 high; };
+layout(set = 0, binding = 1, std430) readonly buffer Hierarchy { Node nodes[]; };
+#endif
+layout(set = 0, binding = 2, std430) readonly buffer LeafAtlas { uint leaf_pixels[]; };
+layout(set = 0, binding = 3, std430) buffer Accumulation { vec4 radiance_sum[]; };
+layout(set = 0, binding = 4, std430) writeonly buffer Output { uint pixels[]; };
+
+layout(push_constant, std430) uniform Camera {
+    vec4 eye;
+    vec4 right;
+    vec4 up;
+    vec4 forward;
+    vec4 sun;
+    vec4 sunlight;
+    vec4 atmosphere;
+    vec4 frame;
+} camera;
+
+const float PI = 3.14159265359;
+const float SUN_RADIUS = 0.00465;
+
+float random(inout uint state) {
+    state = state * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return float((word >> 22u) ^ word) / 4294967296.0;
+}
+
+vec4 leaf_sample(Triangle tri, vec2 st) {
+    vec2 uv = tri.uv_ab.xy * (1.0 - st.x - st.y) + tri.uv_ab.zw * st.x + tri.uv_c.xy * st.y;
+    ivec2 p = ivec2(clamp(uv * vec2(1024, 512), vec2(0.0), vec2(1023, 511)));
+    return unpackUnorm4x8(leaf_pixels[p.y * 1024 + p.x]);
+}
+
+bool opaque(int index, vec2 st) {
+    return triangles[index].surface.w != 1.0 || leaf_sample(triangles[index], st).a > 0.30;
+}
+
+#ifndef HARDWARE_RAYS
+bool bounds_hit(Node node, vec3 eye, vec3 inverse, float farthest) {
+    vec3 a = (node.low.xyz - eye) * inverse;
+    vec3 b = (node.high.xyz - eye) * inverse;
+    vec3 near_plane = min(a, b);
+    vec3 far_plane = max(a, b);
+    float first = max(0.0, max(near_plane.x, max(near_plane.y, near_plane.z)));
+    float last = min(farthest, min(far_plane.x, min(far_plane.y, far_plane.z)));
+    return last >= first;
+}
+
+bool hit_triangle(int index, vec3 eye, vec3 ray, inout Hit hit) {
+    Triangle tri = triangles[index];
+    vec3 ab = tri.b.xyz - tri.a.xyz;
+    vec3 ac = tri.c.xyz - tri.a.xyz;
+    vec3 p = cross(ray, ac);
+    float determinant = dot(ab, p);
+    if (abs(determinant) < 0.0000001) { return false; }
+    float inverse = 1.0 / determinant;
+    vec3 from_a = eye - tri.a.xyz;
+    float u = dot(from_a, p) * inverse;
+    if (u < 0.0 || u > 1.0) { return false; }
+    vec3 q = cross(from_a, ab);
+    float v = dot(ray, q) * inverse;
+    float distance = dot(ac, q) * inverse;
+    vec2 st = vec2(u, v);
+    if (v < 0.0 || v + u > 1.0 || distance < 0.002 || distance >= hit.distance || !opaque(index, st)) { return false; }
+    hit = Hit(index, distance, st);
+    return true;
+}
+#endif
+
+Hit trace(vec3 eye, vec3 ray, float farthest, bool shadow) {
+    Hit hit = Hit(-1, farthest, vec2(0.0));
+#ifdef HARDWARE_RAYS
+    rayQueryEXT query;
+    uint flags = gl_RayFlagsNoOpaqueEXT | (shadow ? gl_RayFlagsTerminateOnFirstHitEXT : 0u);
+    rayQueryInitializeEXT(query, scene, flags, 0xff, eye, 0.002, ray, farthest);
+    while (rayQueryProceedEXT(query)) {
+        if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+            int instance = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+            if (opaque(instance, rayQueryGetIntersectionBarycentricsEXT(query, false))) {
+                rayQueryConfirmIntersectionEXT(query);
+            }
+        }
+    }
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
+        hit = Hit(rayQueryGetIntersectionPrimitiveIndexEXT(query, true),
+            rayQueryGetIntersectionTEXT(query, true), rayQueryGetIntersectionBarycentricsEXT(query, true));
+    }
+#else
+    vec3 inverse = sign(ray + 1e-20) / max(abs(ray), vec3(1e-8));
+    int stack[32];
+    int top = 1;
+    stack[0] = 0;
+    while (top > 0) {
+        int index = stack[--top];
+        Node node = nodes[index];
+        if (!bounds_hit(node, eye, inverse, hit.distance)) { continue; }
+        int count = int(node.high.w);
+        if (count == 0) {
+            stack[top++] = int(node.low.w);
+            stack[top++] = index + 1;
+        } else {
+            int start = int(node.low.w);
+            for (int i = 0; i < count; i++) {
+                if (hit_triangle(start + i, eye, ray, hit) && shadow) { return hit; }
+            }
+        }
+    }
+#endif
+    return hit;
+}
+
+vec3 local_direction(vec3 normal, vec2 disk, float elevation) {
+    vec3 tangent = normalize(cross(abs(normal.y) < 0.92 ? vec3(0, 1, 0) : vec3(1, 0, 0), normal));
+    return normalize(tangent * disk.x + cross(normal, tangent) * disk.y + normal * elevation);
+}
+
+vec3 terrain_normal(float packed) {
+    vec2 xz = vec2(mod(packed, 4096.0), floor(packed / 4096.0)) * (2.0 / 4095.0) - 1.0;
+    return normalize(vec3(xz.x, 1.0 - abs(xz.x) - abs(xz.y), xz.y));
+}
+
+float ground_noise(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    vec4 hash = fract(sin(dot(cell, vec2(127.1, 311.7)) + vec4(0, 127.1, 311.7, 438.8)) * 43758.5453);
+    return mix(mix(hash.x, hash.y, f.x), mix(hash.z, hash.w, f.x), f.y);
+}
+
+float fresnel_schlick(float cosine, float f0) {
+    return f0 + (1.0 - f0) * pow(1.0 - clamp(cosine, 0.0, 1.0), 5.0);
+}
+
+float smith_mask(float cosine, float alpha_sq) {
+    return 2.0 * cosine / (cosine + sqrt(alpha_sq + (1.0 - alpha_sq) * cosine * cosine));
+}
+
+// The same energy-weighted BSDF is evaluated for solar sampling and continuation.
+vec3 scattering(vec3 outgoing, vec3 incoming, vec3 normal, vec3 albedo, float alpha_sq, float transmit,
+    out float pdf) {
+    float ni = dot(normal, incoming);
+    if (ni <= 0.0) {
+        pdf = 0.82 * transmit * -ni / PI;
+        return albedo * (0.96 * transmit * -ni / PI);
+    }
+    float no = max(0.0001, dot(normal, outgoing));
+    vec3 half_vector = normalize(outgoing + incoming);
+    float nh = max(0.0, dot(normal, half_vector));
+    float oh = max(0.0001, dot(outgoing, half_vector));
+    float term = nh * nh * (alpha_sq - 1.0) + 1.0;
+    float distribution = alpha_sq / (PI * term * term);
+    float fresnel = fresnel_schlick(oh, 0.04);
+    float glossy = fresnel * distribution * smith_mask(no, alpha_sq) * smith_mask(ni, alpha_sq) / (4.0 * no);
+    pdf = 0.18 * distribution * nh / (4.0 * oh) + 0.82 * (1.0 - transmit) * ni / PI;
+    return vec3(glossy) + albedo * ((1.0 - fresnel) * (1.0 - transmit) * ni / PI);
+}
+
+vec3 daylight(vec3 ray, bool visible_sun) {
+    float up = max(0.0, ray.y);
+    float height = camera.sun.y;
+    float light = smoothstep(-0.16, 0.19, height);
+    float path = 1.0 / (up + 0.11 * sqrt(max(0.0, 1.0 - up)));
+    vec3 scattering = 1.0 - exp(-vec3(0.035, 0.106, 0.265) * path);
+    float toward = max(0.0, dot(ray, camera.sun.xyz));
+    vec3 sky = scattering * (0.53 + 0.42 * toward * toward) * light;
+    sky += exp(-6.2 * up) * camera.sunlight.rgb * (0.14 + 0.17 * pow(toward, 9.0)) * light;
+    sky = mix(sky, vec3(0.31, 0.35, 0.39) * light, camera.atmosphere.x * 0.65);
+    if (visible_sun && toward > cos(SUN_RADIUS)) {
+        sky += camera.sunlight.rgb * camera.sun.w / (PI * SUN_RADIUS * SUN_RADIUS);
+    }
+    return sky + vec3(0.005, 0.010, 0.023) * (1.0 - light);
+}
+
+vec3 path(vec3 eye, vec3 ray, inout uint seed) {
+    vec3 colour = vec3(0.0);
+    vec3 energy = vec3(1.0);
+    bool specular = true;
+    bool underwater = false;
+    for (int bounce = 0; bounce < int(camera.frame.w); bounce++) {
+        Hit hit = trace(eye, ray, 8000.0, false);
+        if (hit.triangle < 0) {
+            if (!underwater) { colour += energy * daylight(ray, specular); }
+            break;
+        }
+        if (underwater) { energy *= exp(-vec3(0.29, 0.096, 0.062) * hit.distance); }
+        Triangle tri = triangles[hit.triangle];
+        vec3 position = eye + ray * hit.distance;
+        vec3 normal = normalize(cross(tri.b.xyz - tri.a.xyz, tri.c.xyz - tri.a.xyz));
+        if (dot(normal, ray) > 0.0) { normal = -normal; }
+        float kind = tri.surface.w;
+        if (kind == 3.0) {
+            normal = normalize(normal + vec3(0.027 * sin(position.x * 0.93 + position.z * 1.23), 0.0,
+                0.019 * cos(position.x * 1.39 - position.z * 0.71)));
+            float cosine = clamp(dot(-ray, normal), 0.0, 1.0);
+            float fresnel = fresnel_schlick(cosine, 0.0204);
+            vec3 refracted = refract(ray, normal, underwater ? 1.333 : 1.0 / 1.333);
+            if (dot(refracted, refracted) < 0.01 || random(seed) < fresnel) {
+                ray = normalize(reflect(ray, normal));
+            } else {
+                ray = normalize(refracted);
+                underwater = !underwater;
+            }
+            eye = position + ray * 0.006;
+            specular = true;
+            continue;
+        }
+        vec3 albedo = tri.surface.rgb;
+        float transmit = kind == 2.0 ? 0.25 : 0.0;
+        float roughness = kind == 2.0 ? 0.64 : 0.79;
+        vec3 geometric = normal;
+        if (kind == 0.0) {
+            vec2 st = hit.barycentric;
+            vec3 interpolated = normalize(terrain_normal(tri.a.w) * (1.0 - st.x - st.y)
+                + terrain_normal(tri.b.w) * st.x + terrain_normal(tri.c.w) * st.y);
+            if (dot(interpolated, normal) > 0.0 && dot(interpolated, ray) < 0.0) { normal = interpolated; }
+            vec2 site = position.xz + camera.atmosphere.zw;
+            float veins = ground_noise(site * 0.49);
+            float grains = ground_noise(site * 3.7);
+            float detail = 1.0 - smoothstep(32.0, 115.0, hit.distance);
+            albedo *= (0.75 + 0.40 * veins + (grains - 0.5) * 0.22 * detail) * (1.0 - 0.31 * camera.atmosphere.y);
+            roughness = mix(0.85, 0.40, camera.atmosphere.y);
+        }
+        if (kind == 1.0) {
+            vec4 leaf = leaf_sample(tri, hit.barycentric);
+            float tissue = smoothstep(0.12, 0.72, leaf.b);
+            albedo = mix(vec3(0.098, 0.061, 0.036), albedo * (0.65 + leaf.r * 0.62), tissue);
+            transmit = 0.27 * tissue;
+            roughness = mix(0.62, 0.36, camera.atmosphere.y);
+        }
+        if (kind == 4.0) {
+            float bark = ground_noise(vec2(position.x * 4.9 + position.z * 5.7, position.y * 0.5));
+            albedo *= 0.55 + 0.79 * bark;
+        }
+        albedo = clamp(albedo, vec3(0.0), vec3(0.92));
+        float alpha_sq = pow(roughness, 4.0);
+        vec3 outgoing = -ray;
+        float pdf;
+        if (camera.sun.w > 0.001 && !underwater) {
+            float radius = SUN_RADIUS * sqrt(random(seed));
+            float theta = 2.0 * PI * random(seed);
+            vec3 sun_ray = local_direction(camera.sun.xyz, radius * vec2(cos(theta), sin(theta)), 1.0);
+            float side = sign(dot(geometric, sun_ray));
+            vec3 response = scattering(outgoing, sun_ray, normal, albedo, alpha_sq, transmit, pdf);
+            if (side == sign(dot(normal, sun_ray)) && pdf > 0.0001
+                && trace(position + geometric * (side * 0.006), sun_ray, 8000.0, true).triangle < 0) {
+                colour += energy * response * camera.sunlight.rgb * camera.sun.w;
+            }
+        }
+        float choice = random(seed);
+        float u = random(seed);
+        float phi = 2.0 * PI * random(seed);
+        vec2 azimuth = vec2(cos(phi), sin(phi));
+        if (choice < 0.18) {
+            float cos_theta_sq = (1.0 - u) / (1.0 + (alpha_sq - 1.0) * u);
+            vec3 half_vector = local_direction(normal, sqrt(1.0 - cos_theta_sq) * azimuth, sqrt(cos_theta_sq));
+            if (dot(outgoing, half_vector) <= 0.0) { break; }
+            ray = reflect(-outgoing, half_vector);
+            if (dot(ray, normal) <= 0.0) { break; }
+        } else {
+            vec3 hemisphere = choice < 0.18 + 0.82 * transmit ? -normal : normal;
+            ray = local_direction(hemisphere, sqrt(u) * azimuth, sqrt(1.0 - u));
+        }
+        float side = sign(dot(geometric, ray));
+        if (side != sign(dot(normal, ray))) { break; }
+        vec3 response = scattering(outgoing, ray, normal, albedo, alpha_sq, transmit, pdf);
+        if (pdf <= 0.00001) { break; }
+        energy *= response / pdf;
+        eye = position + geometric * (side * 0.005);
+        specular = false;
+    }
+    return colour;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = ivec2(camera.frame.xy);
+    if (any(greaterThanEqual(p, size))) { return; }
+    uint index = uint(p.y * size.x + p.x);
+    uint sample_index = uint(camera.frame.z);
+    uint seed = index * 2654435761u + sample_index * 2246822519u + 81173u;
+    vec2 screen = ((vec2(p) + vec2(random(seed), random(seed))) / vec2(size)) * 2.0 - 1.0;
+    vec3 ray = normalize(camera.forward.xyz + screen.x * camera.right.xyz - screen.y * camera.up.xyz);
+    vec3 sample_colour = path(camera.eye.xyz, ray, seed);
+    vec3 sum = (sample_index == 0u ? vec3(0.0) : radiance_sum[index].rgb) + sample_colour;
+    radiance_sum[index] = vec4(sum, 1.0);
+    vec3 value = sum * camera.sunlight.w / (float(sample_index) + 1.0);
+    vec3 display_colour = clamp(value * (2.51 * value + 0.03) / (value * (2.43 * value + 0.59) + 0.14), 0.0, 1.0);
+    pixels[index] = packUnorm4x8(vec4(pow(display_colour, vec3(1.0 / 2.2)), 1.0));
+}

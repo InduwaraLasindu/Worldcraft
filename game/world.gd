@@ -3,6 +3,7 @@ extends Node3D
 const Materials = preload("res://materials.gd")
 const Nature = preload("res://nature.gd")
 const Weather = preload("res://weather.gd")
+const PathPreview = preload("res://pathtrace.gd")
 const PRESETS := ["Temperate wilderness", "Alpine mountains", "Tropical highlands", "Desert and canyons",
 	"Arctic wilderness", "Archipelago", "Grassland and savanna", "Volcanic islands", "Tidal estuary",
 	"River valley", "Empty canvas"]
@@ -17,6 +18,11 @@ var native: WorldcraftNative
 var materials := Materials.new()
 var nature := Nature.new()
 var weather := Weather.new()
+var photo := PathPreview.new()
+var photo_ticket := 0
+var photo_requested := false
+var photo_last_mouse := Input.MOUSE_MODE_VISIBLE
+var trace_audit := false
 var camera := Camera3D.new()
 var sun := DirectionalLight3D.new()
 var environment := Environment.new()
@@ -168,6 +174,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	audit = "--audit" in args
 	if audit:
+		trace_audit = "--trace" in args
 		quality = clampi(int(_arg(args, "--quality", "1")), 0, 2)
 		texture_size = int(_arg(args, "--texture", "512"))
 		radius = 1
@@ -182,7 +189,7 @@ func _ready() -> void:
 			push_error("Native 4K audit requires a display at least 3840 × 2160")
 			get_tree().quit(1)
 			return
-		if audit_uhd && software:
+		if (audit_uhd && software) || trace_audit:
 			get_viewport().disable_3d = true
 		bar.hide()
 		help.hide()
@@ -435,6 +442,10 @@ func _stream() -> void:
 		_layout(focus)
 	var coverage := Vector2i(radius, 12288 if quality == 2 else 8192)
 	var data := native.poll_chunk()
+	if data.has("trace_ticket"):
+		if photo.visible && data.trace_ticket == photo_ticket:
+			_start_photo_render(data)
+		return
 	if not data.is_empty():
 		var key := Vector2i(data.x, data.z)
 		if data.horizon:
@@ -512,6 +523,14 @@ func _update_origin_parameter() -> void:
 
 func _process(delta: float) -> void:
 	if not active_world:
+		return
+	if photo.visible:
+		_stream()
+		if not photo_requested:
+			photo_requested = native.request_trace(origin.x * TILE + camera.position.x,
+				origin.y * TILE + camera.position.z, adapter_rays, photo_ticket)
+		if trace_audit:
+			_check_photo_audit()
 		return
 	var dt := minf(delta, 0.065)
 	if not audit:
@@ -716,6 +735,11 @@ func _move(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey && event.pressed && not event.echo && (event.physical_keycode == KEY_F8 || (photo.visible && event.physical_keycode == KEY_ESCAPE)):
+		_toggle_photo()
+		return
+	if photo.visible:
+		return
 	if event is InputEventMouseButton && event.pressed && event.button_index == MOUSE_BUTTON_LEFT && not audit:
 		if editing && Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			_paint(event.position)
@@ -818,9 +842,10 @@ func _make_ui() -> void:
 	_button(edit_panel, "Redo", func() -> void: _history(true))
 	edit_panel.hide()
 	help = Label.new()
-	help.text = "Click to explore   WASD move   Space jump   Tab fly   Esc release   F2 hide UI"
+	help.text = "Click to explore   WASD move   Space jump   Tab fly   F8 path trace   F2 hide UI"
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(help)
+	overlay.add_child(photo)
 	bar.resized.connect(func() -> void: help.position = Vector2(19, bar.position.y + bar.size.y + 7.0))
 
 
@@ -919,6 +944,9 @@ func _check_audit() -> void:
 		next_audit_report = ms + 6000
 	if tiles.size() < wanted.size() || horizon == null || materials.active_side != texture_size:
 		return
+	if trace_audit:
+		_toggle_photo()
+		return
 	if get_viewport().disable_3d:
 		get_viewport().disable_3d = false
 	var warmup := 4 if software && audit_uhd else 8
@@ -969,3 +997,73 @@ func _check_audit() -> void:
 			"p95_frame_ms": settled_ms[ceili(settled_ms.size() * 0.95) - 1],
 		}))
 		get_tree().quit()
+
+
+func _toggle_photo() -> void:
+	if photo.visible:
+		photo.close()
+		get_viewport().disable_3d = false
+		Input.mouse_mode = photo_last_mouse
+		return
+	if not active_world:
+		return
+	if is_finite(spawn_eye_height):
+		status.text = "Path tracing is available after the starting terrain loads"
+		return
+	if RenderingServer.get_rendering_device() == null:
+		if trace_audit:
+			push_error("Path trace audit requires Vulkan")
+			get_tree().quit(1)
+		else:
+			status.text = "Path tracing requires Vulkan"
+		return
+	photo_ticket += 1
+	photo_requested = false
+	photo_last_mouse = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_viewport().disable_3d = true
+	photo.open()
+
+
+func _start_photo_render(data: Dictionary) -> void:
+	var viewport_size := get_viewport().get_visible_rect().size
+	var width := 640 if trace_audit else 384 if software else 768
+	var size := Vector2i(width, maxi(1, roundi(width * viewport_size.y / maxf(1.0, viewport_size.x))))
+	var eye := Vector3(origin.x * TILE + camera.position.x - data.trace_x, camera.position.y,
+		origin.y * TILE + camera.position.z - data.trace_z)
+	var lens := tan(deg_to_rad(camera.fov) * 0.5)
+	var right := camera.global_basis.x * lens * size.x / size.y
+	var up := camera.global_basis.y * lens
+	var direction := -camera.global_basis.z
+	var solar := _sun_direction()
+	var irradiance := sun.light_energy * PI
+	var spectral := sun.light_color.srgb_to_linear()
+	var overcast := clampf(weather.air.x * 1.30 + weather.air.y * 1.20 + weather.air.z * 0.72, 0.0, 1.0)
+	var phase := Vector2(fposmod(data.trace_x, 64000.0) + materials.seed_shift.x,
+		fposmod(data.trace_z, 64000.0) + materials.seed_shift.z)
+	var bounces := 5
+	if trace_audit:
+		bounces = clampi(int(_arg(OS.get_cmdline_user_args(), "--bounces", "5")), 1, 6)
+	var parameters := PackedFloat32Array([
+		eye.x, eye.y, eye.z, 0.0, right.x, right.y, right.z, 0.0,
+		up.x, up.y, up.z, 0.0, direction.x, direction.y, direction.z, 0.0,
+		solar.x, solar.y, solar.z, irradiance, spectral.r, spectral.g, spectral.b, environment.tonemap_exposure,
+		overcast, weather.wet, phase.x, phase.y, size.x, size.y, 0.0, bounces])
+	photo.start_scene(data, parameters, size, 8 if trace_audit else 32, trace_audit)
+
+
+func _check_photo_audit() -> void:
+	if not photo.error.is_empty() || Time.get_ticks_msec() - bench_start > 240_000:
+		push_error(photo.error if not photo.error.is_empty() else "Path trace audit timed out")
+		get_tree().quit(1)
+		return
+	if photo.samples < 8:
+		return
+	if not audit_image.is_empty() && photo.frame.save_png(audit_image) != OK:
+		push_error("Could not save the path-traced frame")
+		get_tree().quit(1)
+		return
+	print("WORLDCRAFT_TRACE ", JSON.stringify({"backend": photo.backend, "samples": photo.samples,
+		"width": photo.frame.get_width(), "height": photo.frame.get_height(), "seed": local.seed_text,
+		"bounces": clampi(int(_arg(OS.get_cmdline_user_args(), "--bounces", "5")), 1, 6)}))
+	get_tree().quit()

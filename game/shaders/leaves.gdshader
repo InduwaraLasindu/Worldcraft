@@ -1,11 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+#include "res://shaders/world_parameters.gdshaderinc"
 uniform sampler2D ground_field : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 seed_shift;
-uniform vec2 wind;
-uniform float clock;
-uniform float wetness;
-uniform float snowfall;
 uniform float species;
 uniform bool blade;
 uniform bool wildflower;
@@ -18,9 +15,9 @@ varying float petal;
 void vertex() {
     variation = INSTANCE_CUSTOM;
     float phase = dot(MODEL_MATRIX[3].xz, vec2(0.062, 0.043)) + variation.g * 7.0;
-    float gust = sin(clock * 1.9 + phase) * 0.15 + sin(clock * 3.9 + phase * 2.1) * 0.052;
+    float gust = sin(scene_time * 1.9 + phase) * 0.15 + sin(scene_time * 3.9 + phase * 2.1) * 0.052;
     float bend = blade ? clamp(VERTEX.y * 2.0, 0.0, 1.0) : clamp(VERTEX.y / 12.0, 0.0, 1.0);
-    VERTEX.xz += wind * bend * bend * (0.15 + gust) * flex;
+    VERTEX.xz += weather_wind * bend * bend * (0.15 + gust) * flex;
     edge_shade = COLOR.r;
     petal = 1.0 - COLOR.a;
 }
@@ -58,13 +55,13 @@ void fragment() {
         leaf = mix(leaf, bloom * (0.74 + 0.23 * field), petal);
     }
     leaf *= 0.72 + 0.53 * variation.b;
-    leaf = mix(leaf, leaf * vec3(0.66, 0.75, 0.81), wetness);
-    float snow = snowfall * thickness * (1.0 - 0.28 * needle);
+    leaf = mix(leaf, leaf * vec3(0.66, 0.75, 0.81), weather_wetness);
+    float snow = weather_snowfall * thickness * (1.0 - 0.28 * needle);
     ALBEDO = mix(leaf, vec3(0.59, 0.68, 0.71), snow);
     AO = 0.56 + 0.44 * edge_shade;
     AO_LIGHT_AFFECT = 0.16;
-    ROUGHNESS = mix(0.77 - 0.21 * field + 0.07 * vein, 0.36, wetness);
-    SPECULAR = 0.34 + wetness * 0.14;
+    ROUGHNESS = mix(0.77 - 0.21 * field + 0.07 * vein, 0.36, weather_wetness);
+    SPECULAR = 0.34 + weather_wetness * 0.14;
     float transmission = mix(0.52, 0.17, thickness) * (1.0 - snow);
     BACKLIGHT = mix(vec3(0.98, 1.0, 0.54), vec3(1.0), petal) * transmission;
 }

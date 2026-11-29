@@ -1,5 +1,19 @@
 # Agent handoff: adaptive renderer and cinematic world program
 
+## Terrain and stream optimization · alpha.16
+
+Thermal relaxation stages three flux rows and computes the next row's flux
+before overwriting the current row. Its arithmetic and generated fields match
+alpha.15. Runtime height queries interpolate elevation on their own and can
+reuse the half-halo of an already resident bake. The baked region format and
+saved generator identifiers remain compatible.
+
+Godot computes each tile request once per layout and retains only queued
+work. Pending results are checked against the current layout before upload.
+An integration test moves across an origin shift with tile requests in
+flight, then edits the new center tile and checks that it reloads. Shared
+weather uniforms keep the material work independent of material count.
+
 ## Padded regional terrain foundation · alpha.15
 
 New Godot worlds select version 6. Rust owns the macro, region and cache

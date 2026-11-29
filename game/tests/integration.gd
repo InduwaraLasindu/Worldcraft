@@ -93,6 +93,7 @@ func _check() -> void:
 	var regional_save: Dictionary = world.open_world(file)
 	assert(regional_save.generator_version == 6 && regional_save.seed_text == "42")
 	DirAccess.remove_absolute(file)
+	await _check_streaming()
 	print("WORLDCRAFT_INTEGRATION_OK derived mesh, seed, river, stale chunks and saved world")
 	quit()
 
@@ -104,3 +105,34 @@ func _poll(world: Object, attempts: int = 150) -> Dictionary:
 			return data
 		await create_timer(0.02).timeout
 	return {}
+
+
+func _check_streaming() -> void:
+	var scene = load("res://world.tscn").instantiate()
+	scene.quality = 0
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+	assert(not scene.requested.is_empty())
+	var old_origin: Vector2i = scene.origin
+	scene.camera.position.x += 768.0
+	await process_frame
+	assert(await _wait_for_stream(scene), "Moving during a pending request left a gap in the stream")
+	assert(scene.origin.x != old_origin.x)
+	var previous_tile: Node3D = scene.tiles[scene.center].node
+	var previous_id := previous_tile.get_instance_id()
+	var site: Vector3 = scene._site()
+	assert(scene.native.brush(site.x, site.z, 0, 24.0, 5.0, 3))
+	scene._refresh_terrain()
+	assert(await _wait_for_stream(scene), "Terrain edit did not refill the stream")
+	assert(scene.tiles[scene.center].node.get_instance_id() != previous_id)
+	scene.queue_free()
+
+
+func _wait_for_stream(scene: Node) -> bool:
+	var deadline := Time.get_ticks_msec() + 20_000
+	while Time.get_ticks_msec() < deadline:
+		if scene.wanted.size() == 9 && scene.tiles.size() == 9 && scene.order.is_empty() && scene.requested.is_empty() && scene.horizon_center == scene.center:
+			return true
+		await process_frame
+	return false

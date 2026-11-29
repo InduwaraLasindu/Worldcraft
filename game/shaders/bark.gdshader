@@ -1,20 +1,18 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://shaders/world_parameters.gdshaderinc"
 #include "res://shaders/tree_motion.gdshaderinc"
 uniform sampler2D ground_field : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 seed_shift;
-uniform float wetness;
 uniform float kind;
 uniform float tree_height;
-uniform vec2 wind;
-uniform float clock;
 uniform float flex = 1.0;
 varying vec4 variation;
 
 void vertex() {
     variation = INSTANCE_CUSTOM;
     if (tree_height > 0.0) {
-        VERTEX = move_tree(VERTEX, MODEL_MATRIX, variation, tree_height, wind, clock, flex);
+        VERTEX = move_tree(VERTEX, MODEL_MATRIX, variation, tree_height, weather_wind, scene_time, flex);
     }
 }
 
@@ -50,8 +48,8 @@ void fragment() {
         float ring = smoothstep(-0.47, 0.23, sin(length(UV - vec2(0.52, 0.47)) * 91.0 + fine * 3.1));
         wood = mix(vec3(0.18, 0.114, 0.070), vec3(0.44, 0.29, 0.168), ring);
     }
-    ALBEDO = wood * (0.66 + fine * 0.63) * (0.80 + 0.26 * variation.b) * (1.0 - wetness * 0.38);
-    ROUGHNESS = mix(0.87 + 0.08 * (1.0 - crevice), 0.49, wetness);
+    ALBEDO = wood * (0.66 + fine * 0.63) * (0.80 + 0.26 * variation.b) * (1.0 - weather_wetness * 0.38);
+    ROUGHNESS = mix(0.87 + 0.08 * (1.0 - crevice), 0.49, weather_wetness);
     vec3 x_grad = cross(dFdy(VERTEX), NORMAL);
     vec3 y_grad = cross(NORMAL, dFdx(VERTEX));
     float det = dot(dFdx(VERTEX), x_grad);

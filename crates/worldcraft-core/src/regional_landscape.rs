@@ -3,7 +3,10 @@ use crate::{
     config::REGIONAL_GENERATOR_VERSION,
     macro_oracle::{MacroOracleError, TectonicClimateOracle},
     region_cache::{RegionCache, RegionCacheKey},
-    terrain_region::{RegionConfig, RegionCoord, TerrainPoint, TerrainRegion, TerrainRegionError},
+    terrain_region::{
+        RegionConfig, RegionCoord, TerrainPoint, TerrainRegion, TerrainRegionError,
+        REGION_PADDING_M, REGION_SIZE_M,
+    },
     GeneratorSettings,
 };
 use std::{
@@ -18,7 +21,7 @@ pub struct RegionalLandscape {
     settings: GeneratorSettings,
     oracle: TectonicClimateOracle,
     disk: OnceLock<RegionCache>,
-    resident: Mutex<VecDeque<(RegionCoord, Arc<TerrainRegion>)>>,
+    resident: Mutex<VecDeque<Arc<TerrainRegion>>>,
     bake_lock: Mutex<()>,
 }
 
@@ -49,22 +52,25 @@ impl RegionalLandscape {
         let _ = self.disk.set(RegionCache::new(directory));
     }
 
-    fn cached(&self, coord: RegionCoord) -> Option<Arc<TerrainRegion>> {
+    fn cached(&self, matches: impl Fn(&TerrainRegion) -> bool) -> Option<Arc<TerrainRegion>> {
         let mut regions = lock(&self.resident);
-        let index = regions.iter().position(|(key, _)| *key == coord)?;
-        let entry = regions.remove(index)?;
-        let region = Arc::clone(&entry.1);
-        regions.push_front(entry);
+        let index = regions.iter().position(|region| matches(region))?;
+        if index == 0 {
+            return regions.front().cloned();
+        }
+        let region = regions.remove(index)?;
+        regions.push_front(Arc::clone(&region));
         Some(region)
     }
 
     pub fn region(&self, coord: RegionCoord) -> Result<Arc<TerrainRegion>, TerrainRegionError> {
-        if let Some(region) = self.cached(coord) {
+        let same_coord = |region: &TerrainRegion| region.coord == coord;
+        if let Some(region) = self.cached(same_coord) {
             return Ok(region);
         }
         // A bake or disk I/O must never hold the lock used by movement queries.
         let _single_bake = lock(&self.bake_lock);
-        if let Some(region) = self.cached(coord) {
+        if let Some(region) = self.cached(same_coord) {
             return Ok(region);
         }
         let config = RegionConfig::default();
@@ -92,7 +98,7 @@ impl RegionalLandscape {
         let region = Arc::new(baked);
         let mut resident = lock(&self.resident);
         resident.truncate(RESIDENT_REGIONS - 1);
-        resident.push_front((coord, Arc::clone(&region)));
+        resident.push_front(Arc::clone(&region));
         Ok(region)
     }
 
@@ -110,18 +116,43 @@ impl RegionalLandscape {
     }
 
     pub fn sample(&self, x: f64, z: f64) -> TerrainPoint {
-        self.region(RegionCoord::at(x, z))
-            .ok()
+        self.sample_region(x, z)
             .and_then(|region| region.sample(x, z))
             .map(|point| self.absolute_height(point))
             .unwrap_or_else(|| self.preview(x, z))
     }
 
-    pub fn resident_sample(&self, x: f64, z: f64) -> Option<TerrainPoint> {
-        let coord = RegionCoord::at(x, z);
-        self.cached(coord)?
-            .sample(x, z)
-            .map(|point| self.absolute_height(point))
+    pub(crate) fn height(&self, x: f64, z: f64) -> f64 {
+        self.sample_region(x, z)
+            .and_then(|region| region.height_at(x, z))
+            .map_or_else(
+                || self.estimated_elevation(x, z),
+                |h| h + self.settings.sea_level,
+            )
+    }
+
+    pub(crate) fn resident_height(&self, x: f64, z: f64) -> Option<f64> {
+        Some(self.cached_for_point(x, z)?.height_at(x, z)? + self.settings.sea_level)
+    }
+
+    fn sample_region(&self, x: f64, z: f64) -> Option<Arc<TerrainRegion>> {
+        self.cached_for_point(x, z)
+            .or_else(|| self.region(RegionCoord::at(x, z)).ok())
+    }
+
+    fn cached_for_point(&self, x: f64, z: f64) -> Option<Arc<TerrainRegion>> {
+        // The inner half of the padding lies beyond the dependency radius of
+        // detail and thermal transport, so it agrees with its neighbor's core.
+        self.cached(|region| {
+            [x, z]
+                .into_iter()
+                .zip(region.origin_m)
+                .all(|(point, origin)| {
+                    let offset = point - origin as f64;
+                    let margin = REGION_PADDING_M as f64 * 0.5;
+                    offset >= margin && offset < REGION_SIZE_M as f64 + 3.0 * margin
+                })
+        })
     }
 
     fn absolute_height(&self, mut point: TerrainPoint) -> TerrainPoint {

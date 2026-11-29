@@ -1,4 +1,4 @@
-# Worldcraft 0.2.0-alpha.15
+# Worldcraft 0.2.0-alpha.16
 
 This desktop alpha uses Godot Forward+ and the Rust Worldcraft generator.
 Choose one of eleven presets or reuse a seed. The game starts in a seeded
@@ -6,11 +6,23 @@ Temperate wilderness world.
 Existing world files, including baked learned regions and saved edits, can be
 opened from the Load dialog.
 
-On Windows 10 or 11, run **Worldcraft-Setup-0.2.0-alpha.15.exe** and launch
+On Windows 10 or 11, run **Worldcraft-Setup-0.2.0-alpha.16.exe** and launch
 Worldcraft from the Start menu. The installer works per user. For the portable
 build, extract the entire Windows ZIP and open **Worldcraft.exe** in the
 extracted folder. Use a current graphics driver with Vulkan support for
 Forward+ rendering.
+
+## Terrain and streaming performance
+
+- Thermal erosion stores three rows of outgoing flux. Terrain meshing shares
+  its height samples and gradients across shading and normals, and nearby
+  chunks reuse valid samples from the padded region cache.
+- The streaming queue computes tile layouts when coverage changes. Lake meshes
+  refresh when the player crosses a lake-region boundary. Weather parameters
+  are shared across terrain, foliage, water, and fog shaders.
+- In a matched cloud CPU test of five 1 m region bakes, median bake time dropped
+  from 229 ms to 161 ms and peak process memory fell from about 117 MiB to
+  49 MiB. Generated maps and tested version 5 and 6 tile data matched exactly.
 
 ## Regional terrain generation
 

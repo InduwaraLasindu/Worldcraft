@@ -3,48 +3,70 @@
 pub fn thermal_relax(heights: &mut [f64], width: usize, spacing: f64, iterations: usize) {
     assert!(width >= 2 && heights.len() == width * width);
     assert!(spacing.is_finite() && spacing > 0.0 && heights.iter().all(|v| v.is_finite()));
-    let mut flux = vec![[0.0; 4]; heights.len()];
-    let mut next = vec![0.0; heights.len()];
+    let mut above = vec![[0.0; 4]; width];
+    let mut current = above.clone();
+    let mut below = above.clone();
     let talus = spacing * 0.60;
     for _ in 0..iterations {
+        flux_row(heights, width, 0, talus, &mut current);
         for z in 0..width {
-            for x in 0..width {
-                let i = z * width + x;
-                let neighbors = [
-                    (x + 1 < width).then_some(i + 1),
-                    (x > 0).then(|| i - 1),
-                    (z + 1 < width).then_some(i + width),
-                    (z > 0).then(|| i - width),
-                ];
-                for (d, j) in neighbors.into_iter().enumerate() {
-                    flux[i][d] =
-                        j.map_or(0.0, |j| (heights[i] - heights[j] - talus).max(0.0) * 0.045);
-                }
+            // Compute the next row's flux while this row still has its old
+            // heights. It is then safe to write this row in place.
+            if z + 1 < width {
+                flux_row(heights, width, z + 1, talus, &mut below);
             }
-        }
-        for z in 0..width {
-            for x in 0..width {
-                let i = z * width + x;
-                let mut h = heights[i];
-                for outgoing in flux[i] {
+            for (x, height) in heights[z * width..(z + 1) * width].iter_mut().enumerate() {
+                let mut h = *height;
+                for outgoing in current[x] {
                     h -= outgoing;
                 }
                 if x > 0 {
-                    h += flux[i - 1][0];
+                    h += current[x - 1][0];
                 }
                 if x + 1 < width {
-                    h += flux[i + 1][1];
+                    h += current[x + 1][1];
                 }
                 if z > 0 {
-                    h += flux[i - width][2];
+                    h += above[x][2];
                 }
                 if z + 1 < width {
-                    h += flux[i + width][3];
+                    h += below[x][3];
                 }
-                next[i] = h;
+                *height = h;
             }
+            std::mem::swap(&mut above, &mut current);
+            std::mem::swap(&mut current, &mut below);
         }
-        heights.copy_from_slice(&next);
+    }
+}
+
+fn flux_row(heights: &[f64], width: usize, z: usize, talus: f64, row: &mut [[f64; 4]]) {
+    let transfer = |from: f64, to: f64| (from - to - talus).max(0.0) * 0.045;
+    for (x, flux) in row.iter_mut().enumerate() {
+        let i = z * width + x;
+        let h = heights[i];
+        *flux = [
+            if x + 1 < width {
+                transfer(h, heights[i + 1])
+            } else {
+                0.0
+            },
+            if x > 0 {
+                transfer(h, heights[i - 1])
+            } else {
+                0.0
+            },
+            if z + 1 < width {
+                transfer(h, heights[i + width])
+            } else {
+                0.0
+            },
+            if z > 0 {
+                transfer(h, heights[i - width])
+            } else {
+                0.0
+            },
+        ];
     }
 }
 #[cfg(test)]

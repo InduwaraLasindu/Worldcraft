@@ -1,7 +1,7 @@
 shader_type fog;
+#include "res://shaders/world_parameters.gdshaderinc"
 uniform sampler2D ground_field : repeat_enable, filter_linear_mipmap;
 uniform vec3 seed_shift;
-uniform vec3 world_shift;
 uniform float density = 0.18;
 uniform bool plunge;
 uniform vec2 drift;

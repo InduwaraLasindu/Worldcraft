@@ -79,11 +79,12 @@ func initialize(seed_value: int) -> void:
 func make(shader_resource: Shader, params := {}) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = shader_resource
-	material.set_shader_parameter("ground_field", field)
-	material.set_shader_parameter("seed_shift", seed_shift)
+	if shader_resource != CANOPY && shader_resource != TURF:
+		material.set_shader_parameter("ground_field", field)
+		material.set_shader_parameter("seed_shift", seed_shift)
+		maps.append(material)
 	for name in params:
 		material.set_shader_parameter(name, params[name])
-	maps.append(material)
 	return material
 
 
@@ -150,21 +151,9 @@ func _finish_job() -> void:
 	_start_job()
 
 
-func animate(t: float, wind: Vector2, wet: float, snow: float, dust: float, shift_3d: Vector3) -> void:
-	fog.set_shader_parameter("world_shift", shift_3d)
-	for material: ShaderMaterial in [terrain, rock, vista, moss]:
-		material.set_shader_parameter("world_shift", shift_3d)
-		material.set_shader_parameter("wetness", wet)
-		material.set_shader_parameter("snowfall", snow)
-		material.set_shader_parameter("grit", dust)
-	for material: ShaderMaterial in trunks:
-		material.set_shader_parameter("wetness", wet)
-	for material: ShaderMaterial in tree_bark + tree_canopy + [shrub, grass, fern, dry_grass, succulent, flowers, turf]:
-		material.set_shader_parameter("clock", t)
-		material.set_shader_parameter("wind", wind)
-		material.set_shader_parameter("wetness", wet)
-		material.set_shader_parameter("snowfall", snow)
-	for material: ShaderMaterial in [river, sea, lake]:
-		material.set_shader_parameter("world_shift", shift_3d)
-		material.set_shader_parameter("clock", t)
-		material.set_shader_parameter("wind", wind)
+func animate(t: float, wind: Vector2, wet: float, snow: float, dust: float) -> void:
+	RenderingServer.global_shader_parameter_set("scene_time", t)
+	RenderingServer.global_shader_parameter_set("weather_wind", wind)
+	RenderingServer.global_shader_parameter_set("weather_wetness", wet)
+	RenderingServer.global_shader_parameter_set("weather_snowfall", snow)
+	RenderingServer.global_shader_parameter_set("weather_dust", dust)

@@ -675,6 +675,12 @@ impl WorldcraftNative {
     }
 
     #[func]
+    fn lake_region(&self, x: f64, z: f64) -> Vector2i {
+        let [x, z] = lakes::cell(x, z);
+        Vector2i::new(x as i32, z as i32)
+    }
+
+    #[func]
     fn lakes(&self, x: f64, z: f64) -> Array<VarDictionary> {
         let [cx, cz] = lakes::cell(x, z);
         let mut result = Array::new();

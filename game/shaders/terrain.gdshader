@@ -1,12 +1,9 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://shaders/world_parameters.gdshaderinc"
 
 uniform sampler2D ground_field : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 seed_shift;
-uniform vec3 world_shift;
-uniform float wetness;
-uniform float snowfall;
-uniform float grit;
 uniform int surface_type; // 0 terrain, 1 boulders, 2 distant terrain, 3 moss
 uniform float relief = 1.0;
 varying vec3 site;
@@ -38,7 +35,7 @@ void fragment() {
     float steepness = 1.0 - max(0.0, face.y);
     float exposure = grain(p.xz * 0.0027 + vec2(p.y * 0.0034, 0.0));
     float coarse = grain(p.xz * 0.034 + vec2(exposure, -exposure) * 0.54);
-    float snow = max(climate_snow, snowfall)
+    float snow = max(climate_snow, weather_snowfall)
         * smoothstep(0.37, 0.89, face.y + 0.72 * (coarse - 0.5));
     vec2 bedding = vec2(p.x * 0.58 + p.z * 0.79, p.y + p.x * 0.11 - p.z * 0.15);
 
@@ -106,9 +103,9 @@ void fragment() {
         rock_color = mix(rock_color, vec3(0.31, 0.205, 0.134) * (0.58 + 0.71 * strata), sand * 0.65);
         vec3 basalt = vec3(0.039, 0.032, 0.029) * (0.60 + 0.62 * plate + fine * 0.24 - 0.23 * fracture);
         vec3 pigment = mix(mix(soil, rock_color, rock), basalt, ash * 0.92);
-        float wet = wetness * (1.0 - snow) * (0.46 + fine * 0.51);
+        float wet = weather_wetness * (1.0 - snow) * (0.46 + fine * 0.51);
         pigment = mix(pigment, pigment * vec3(0.57, 0.64, 0.67), wet);
-        pigment = mix(pigment, vec3(0.43, 0.27, 0.13), grit * 0.19 * (1.0 - snow));
+        pigment = mix(pigment, vec3(0.43, 0.27, 0.13), weather_dust * 0.19 * (1.0 - snow));
         ALBEDO = mix(pigment, vec3(0.71, 0.77, 0.83) * (0.82 + 0.28 * fine), snow);
         float dry_roughness = mix(0.89 + gravel * 0.06, 0.64 + 0.22 * fracture + 0.06 * fine, rock);
         ROUGHNESS = mix(mix(dry_roughness, mix(0.49, 0.34, rock), wet), 0.86, snow);

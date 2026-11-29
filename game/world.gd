@@ -7,6 +7,7 @@ const PRESETS := ["Temperate wilderness", "Alpine mountains", "Tropical highland
 	"Arctic wilderness", "Archipelago", "Grassland and savanna", "Volcanic islands", "Tidal estuary",
 	"River valley", "Empty canvas"]
 const TILE := 128.0
+const UNSET_TILE := Vector2i(2147483647, 2147483647)
 const SAVE := "user://worldcraft.worldcraft.json"
 const START_SEED := "421"
 const START_PRESET := 0
@@ -23,15 +24,16 @@ var valley_fog: FogVolume
 var land := Node3D.new()
 var ocean: MeshInstance3D
 var lake_nodes := {}
+var lake_region := UNSET_TILE
 var river: MeshInstance3D
 var plunge_spray: GPUParticles3D
 var horizon: MeshInstance3D
 var distant_trees := 0
-var horizon_center := Vector2i(2147483647, 2147483647)
+var horizon_center := UNSET_TILE
 var horizon_coverage := Vector2i.ZERO
 var requested_coverage := Vector2i.ZERO
 var horizon_pending := false
-var center := Vector2i(2147483647, 2147483647)
+var center := UNSET_TILE
 var origin := Vector2i.ZERO
 var tiles := {}
 var requested := {}
@@ -71,7 +73,6 @@ var status: Label
 var help: Label
 var bar: PanelContainer
 var slider: HSlider
-var wants_capture := false
 var forward := true
 var software := false
 var adapter_rays := false
@@ -250,6 +251,7 @@ func _begin(info: Dictionary) -> void:
 		child.queue_free()
 	tiles.clear()
 	lake_nodes.clear()
+	lake_region = UNSET_TILE
 	requested.clear()
 	order.clear()
 	wanted.clear()
@@ -259,7 +261,7 @@ func _begin(info: Dictionary) -> void:
 	horizon = null
 	distant_trees = 0
 	horizon_pending = false
-	center = Vector2i(2147483647, 2147483647)
+	center = UNSET_TILE
 	horizon_center = center
 	local = info
 	spawn_eye_height = NAN
@@ -268,6 +270,7 @@ func _begin(info: Dictionary) -> void:
 	latitude = Vector2.from_angle(deg_to_rad(sunlight.randf_range(28.0, 42.0)))
 	declination = Vector2.from_angle(deg_to_rad(sunlight.randf_range(-7.0, 12.0)))
 	origin = Vector2i(floori(info.x / TILE), floori(info.z / TILE))
+	_update_origin_parameter()
 	camera.position = Vector3(info.x - origin.x * TILE, info.y, info.z - origin.y * TILE)
 	yaw = info.yaw
 	pitch = info.pitch
@@ -296,7 +299,7 @@ func _begin(info: Dictionary) -> void:
 		land.add_child(river)
 		_build_plunge(network.plunge, network.plunge_half_width, info.seed)
 	active_world = true
-	_sunlight(0.0)
+	_sunlight()
 
 
 func _build_plunge(pool: Vector3, half_width: float, seed_value: int) -> void:
@@ -372,7 +375,12 @@ func _layout(focus: Vector2i) -> void:
 			var distance := maxi(absi(x), absi(z))
 			var lod := 0 if distance <= 1 else 1 if distance <= 3 else 2
 			var cover := (2 if quality == 0 else 0) if distance <= (1 if quality > 0 else 0) else 1
-			wanted[coord] = Vector2i(lod, cover)
+			wanted[coord] = Vector3i(lod, cover, 0)
+	for coord: Vector2i in wanted:
+		var build: Vector3i = wanted[coord]
+		build.z = _edges(coord, build.x)
+		wanted[coord] = build
+		if not tiles.has(coord) || tiles[coord].build != build:
 			order.append(coord)
 	order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return (a - focus).length_squared() < (b - focus).length_squared())
@@ -383,8 +391,14 @@ func _layout(focus: Vector2i) -> void:
 
 
 func _sync_lakes(focus: Vector2i) -> void:
+	var x := focus.x * TILE
+	var z := focus.y * TILE
+	var next_region := native.lake_region(x, z)
+	if next_region == lake_region:
+		return
+	lake_region = next_region
 	var active := {}
-	for basin: Dictionary in native.lakes(focus.x * TILE, focus.y * TILE):
+	for basin: Dictionary in native.lakes(x, z):
 		var key: Vector2i = basin.cell
 		if lake_nodes.has(key):
 			active[key] = lake_nodes[key]
@@ -402,10 +416,11 @@ func _sync_lakes(focus: Vector2i) -> void:
 
 
 func _edges(tile: Vector2i, lod: int) -> int:
-	var north: Vector2i = wanted.get(tile + Vector2i.UP, Vector2i(lod, 0))
-	var east: Vector2i = wanted.get(tile + Vector2i.RIGHT, Vector2i(lod, 0))
-	var south: Vector2i = wanted.get(tile + Vector2i.DOWN, Vector2i(lod, 0))
-	var west: Vector2i = wanted.get(tile + Vector2i.LEFT, Vector2i(lod, 0))
+	var fallback := Vector3i(lod, 0, 0)
+	var north: Vector3i = wanted.get(tile + Vector2i.UP, fallback)
+	var east: Vector3i = wanted.get(tile + Vector2i.RIGHT, fallback)
+	var south: Vector3i = wanted.get(tile + Vector2i.DOWN, fallback)
+	var west: Vector3i = wanted.get(tile + Vector2i.LEFT, fallback)
 	return north.x | (east.x << 2) | (south.x << 4) | (west.x << 6)
 
 
@@ -418,25 +433,27 @@ func _stream() -> void:
 	if focus != center:
 		center = focus
 		_layout(focus)
+	var coverage := Vector2i(radius, 12288 if quality == 2 else 8192)
 	var data := native.poll_chunk()
 	if not data.is_empty():
 		var key := Vector2i(data.x, data.z)
 		if data.horizon:
 			horizon_pending = false
-			if horizon != null:
-				horizon.queue_free()
-			horizon = _mesh(data, materials.vista)
-			horizon.position = Vector3((key.x - origin.x) * TILE, -0.25, (key.y - origin.y) * TILE)
-			horizon.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-			horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			land.add_child(horizon)
-			distant_trees = nature.attach_distant(horizon, data.nature)
-			horizon_center = key
-			horizon_coverage = requested_coverage
+			if key == center && requested_coverage == coverage:
+				if horizon != null:
+					horizon.queue_free()
+				horizon = _mesh(data, materials.vista)
+				horizon.position = Vector3((key.x - origin.x) * TILE, -0.25, (key.y - origin.y) * TILE)
+				horizon.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+				horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				land.add_child(horizon)
+				distant_trees = nature.attach_distant(horizon, data.nature)
+				horizon_center = key
+				horizon_coverage = coverage
 		else:
 			var finished = requested.get(key, null)
 			requested.erase(key)
-			if wanted.has(key) && finished != null && data.lod == wanted[key].x && finished.y == wanted[key].y && finished.z == _edges(key, data.lod):
+			if finished != null && finished == wanted.get(key) && data.lod == finished.x:
 				var tile := _mesh(data, materials.terrain)
 				tile.position = Vector3((key.x - origin.x) * TILE, 0.0, (key.y - origin.y) * TILE)
 				land.add_child(tile)
@@ -451,21 +468,22 @@ func _stream() -> void:
 					camera.position.y += ground + 1.76 - spawn_eye_height
 					spawn_eye_height = NAN
 	var issued := 0
-	for key in order:
+	var index := 0
+	while index < order.size() && issued < 2:
+		var key := order[index]
 		if requested.has(key):
+			index += 1
 			continue
-		var plan: Vector2i = wanted[key]
-		var build := Vector3i(plan.x, plan.y, _edges(key, plan.x))
+		var build: Vector3i = wanted[key]
 		if tiles.has(key) && tiles[key].build == build:
+			order.remove_at(index)
 			continue
-		if not native.request_tile(key.x, key.y, plan.x, plan.y, _neighbors(build.z)):
+		if not native.request_tile(key.x, key.y, build.x, build.y, _neighbors(build.z)):
 			break
 		requested[key] = build
+		order.remove_at(index)
 		issued += 1
-		if issued == 2:
-			break
-	var coverage := Vector2i(radius, 12288 if quality == 2 else 8192)
-	if requested.is_empty() && not horizon_pending && (horizon_center != center || horizon_coverage != coverage):
+	if order.is_empty() && requested.is_empty() && not horizon_pending && (horizon_center != center || horizon_coverage != coverage):
 		horizon_pending = native.request_horizon(center.x, center.y, coverage.x, coverage.y)
 		if horizon_pending:
 			requested_coverage = coverage
@@ -477,11 +495,17 @@ func _rebase() -> void:
 		return
 	var delta := Vector3(step.x * TILE, 0.0, step.y * TILE)
 	origin += step
+	_update_origin_parameter()
 	camera.position -= delta
 	for child: Node3D in land.get_children():
 		child.position -= delta
 	ocean.position.x = camera.position.x
 	ocean.position.z = camera.position.z
+
+
+func _update_origin_parameter() -> void:
+	RenderingServer.global_shader_parameter_set("world_shift",
+		Vector3(fposmod(origin.x * TILE, 64000.0), 0.0, fposmod(origin.y * TILE, 64000.0)))
 
 
 func _process(delta: float) -> void:
@@ -508,9 +532,8 @@ func _process(delta: float) -> void:
 				int(fposmod(clock, 1.0) * 60.0), pixels.x, pixels.y, roundi(viewport.scaling_3d_scale * 100.0),
 				_scenery_totals().x, Engine.get_frames_per_second()]
 	weather.tick(dt, camera.position, climate, site, local.sea, quality)
-	materials.animate(elapsed, weather.wind, weather.wet, weather.snow, weather.dust,
-		Vector3(fposmod(origin.x * TILE, 64000.0), 0.0, fposmod(origin.y * TILE, 64000.0)))
-	_sunlight(dt)
+	materials.animate(elapsed, weather.wind, weather.wet, weather.snow, weather.dust)
+	_sunlight()
 	if audit:
 		_check_audit()
 
@@ -522,7 +545,7 @@ func _sun_direction() -> Vector3:
 		latitude.y * meridian - latitude.x * declination.y)
 
 
-func _sunlight(_dt: float) -> void:
+func _sunlight() -> void:
 	var sun_axis := _sun_direction()
 	var elevation := maxf(0.0, sun_axis.y)
 	sun.look_at_from_position(sun_axis * 100.0, Vector3.ZERO)
@@ -587,7 +610,7 @@ func _apply_quality() -> void:
 	materials.sky.set_shader_parameter("cloud_steps", ([5, 10, 16] if software else [8, 17, 28])[quality])
 	materials.terrain.set_shader_parameter("relief", [0.45, 1.0, 1.28][quality])
 	radius = 1 if audit || quality == 0 else 2 if quality == 1 else 3
-	if active_world:
+	if active_world && center != UNSET_TILE:
 		_layout(center)
 
 
@@ -853,9 +876,11 @@ func _history(redo: bool) -> void:
 func _refresh_terrain() -> void:
 	requested.clear()
 	horizon_pending = false
-	horizon_center = Vector2i(2147483647, 2147483647)
+	horizon_center = UNSET_TILE
 	for tile: Dictionary in tiles.values():
 		tile.build = Vector3i(-1, -1, -1)
+	if center != UNSET_TILE:
+		_layout(center)
 
 
 func _paint(pixel: Vector2) -> void:

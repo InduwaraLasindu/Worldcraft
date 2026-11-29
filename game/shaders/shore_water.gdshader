@@ -1,13 +1,11 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_never, diffuse_burley, specular_schlick_ggx;
+#include "res://shaders/world_parameters.gdshaderinc"
 
 uniform sampler2D scene_color : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D scene_depth : hint_depth_texture, filter_nearest;
 uniform sampler2D ground_field : repeat_enable, filter_linear_mipmap;
 uniform vec3 seed_shift;
-uniform vec3 world_shift;
-uniform vec2 wind;
-uniform float clock;
 uniform int reflection_steps = 11;
 uniform vec3 horizon_light = vec3(0.48, 0.66, 0.87);
 uniform float lake = 0.0;
@@ -72,15 +70,15 @@ vec3 reflection(vec3 start, vec3 direction, mat4 projection, mat4 inverse_proj, 
 
 void fragment() {
     vec2 p = site.xz + seed_shift.xz;
-    vec2 v = wind * clock;
+    vec2 v = weather_wind * scene_time;
     float drift = texture(ground_field, p * 0.012 + v * 0.0009).r;
     float facets = texture(ground_field, vec2(p.x - p.y * 0.49, p.y + p.x * 0.31) * 0.109 + vec2(-drift, drift) * 0.39 - v * 0.012).r;
     float detail = texture(ground_field, p.yx * 0.37 + vec2(facets * 0.27, drift * 0.16) + v.yx * 0.018).r;
-    float ripple = sin(dot(p, vec2(1.07, -1.53)) + drift * 15.5 + facets * 5.7 + clock * 1.43);
-    float swell = sin(dot(p, vec2(0.33, 0.53)) + drift * 8.5 + clock * 0.52);
+    float ripple = sin(dot(p, vec2(1.07, -1.53)) + drift * 15.5 + facets * 5.7 + scene_time * 1.43);
+    float swell = sin(dot(p, vec2(0.33, 0.53)) + drift * 8.5 + scene_time * 0.52);
     float fine = 1.0 - smoothstep(0.10, 0.55, length(fwidth(p)));
     vec2 slope = vec2((facets - 0.5) * 0.19 + ripple * 0.025, (detail - 0.5) * 0.11 * fine + swell * 0.052);
-    slope *= (0.65 + min(length(wind), 2.2) * 0.39) * mix(1.0, 0.37, lake);
+    slope *= (0.65 + min(length(weather_wind), 2.2) * 0.39) * mix(1.0, 0.37, lake);
     vec3 world_normal = normalize(vec3(slope.x, 1.0, slope.y));
     vec3 n = normalize((VIEW_MATRIX * vec4(world_normal, 0.0)).xyz);
     vec3 seen = normalize(VIEW);
@@ -98,7 +96,7 @@ void fragment() {
     vec3 world_bounce = (INV_VIEW_MATRIX * vec4(bounced, 0.0)).xyz;
     vec3 sky = horizon_light * mix(vec3(0.34, 0.46, 0.71), vec3(1.0), exp(-max(0.0, world_bounce.y) * 3.7));
     sky *= mix(1.0, 0.58, lake);
-    float rough = mix(0.08, 0.047, lake) + facets * 0.05 + length(wind) * 0.023;
+    float rough = mix(0.08, 0.047, lake) + facets * 0.05 + length(weather_wind) * 0.023;
     if (reflection_steps > 0 && fresnel > 0.075 && depth_diff > 0.10) {
         vec3 hit = reflection(VERTEX + n * 0.19, bounced, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, rough);
         sky = mix(sky, textureLod(scene_color, hit.xy, 0.6 + rough * 5.0).rgb, hit.z);

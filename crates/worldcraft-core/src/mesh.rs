@@ -48,7 +48,8 @@ pub(crate) fn terrain_mesh(generator: &Generator, key: ChunkKey, habitat: bool) 
         for x in 0..=cells {
             let (lx, lz) = (x as f64 * step, z as f64 * step);
             let (wx, wz) = (origin[0] + lx, origin[1] + lz);
-            let mut h = generator.height(wx, wz);
+            let sample = generator.sample(wx, wz);
+            let mut h = sample.height;
             // Snap only the denser edge to its coarser neighbor's piecewise-linear boundary.
             for (on_edge, edge, along) in [
                 (z == 0, 0, lx),
@@ -69,7 +70,9 @@ pub(crate) fn terrain_mesh(generator: &Generator, key: ChunkKey, habitat: bool) 
                     h = generator.height(ax, az) * (1.0 - t) + generator.height(bx, bz) * t;
                 }
             }
-            let (color, cover, snow, substrate) = generator.surface_color(wx, wz, habitat);
+            let [dx, dz] = generator.height_gradient(wx, wz);
+            let (color, cover, snow, substrate) =
+                generator.surface_color_for_sample(wx, wz, &sample, dx.hypot(dz), habitat);
             if habitat {
                 let u = (snow * 255.0).round() as u8;
                 let [sand, ash] = substrate.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
@@ -77,7 +80,7 @@ pub(crate) fn terrain_mesh(generator: &Generator, key: ChunkKey, habitat: bool) 
             }
             m.vertex(
                 [lx as f32, h as f32, lz as f32],
-                generator.normal(wx, wz),
+                Generator::gradient_normal([dx, dz]),
                 color,
                 if habitat {
                     [cover, cover]

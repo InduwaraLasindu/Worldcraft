@@ -1,13 +1,10 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+#include "res://shaders/world_parameters.gdshaderinc"
 #include "res://shaders/tree_motion.gdshaderinc"
 
 uniform sampler2D foliage_atlas : repeat_disable, filter_linear_mipmap_anisotropic;
 uniform vec3 pigment : source_color;
-uniform vec2 wind;
-uniform float clock;
-uniform float wetness;
-uniform float snowfall;
 uniform float tree_height = 12.5;
 uniform float flex = 1.0;
 uniform int family;
@@ -17,10 +14,10 @@ varying float shade;
 void vertex() {
     tree_data = INSTANCE_CUSTOM;
     shade = COLOR.r;
-    VERTEX = move_tree(VERTEX, MODEL_MATRIX, tree_data, tree_height, wind, clock, flex);
-    vec2 breeze = vec2(sin(clock * 4.2 + VERTEX.y * 8.4 + tree_data.r * 8.6),
-                       cos(clock * 3.6 - VERTEX.x * 4.1 + tree_data.g * 9.0));
-    VERTEX.xz += breeze * min(length(wind), 1.8) * 0.015 * clamp(length(VERTEX.xz), 0.0, 3.0);
+    VERTEX = move_tree(VERTEX, MODEL_MATRIX, tree_data, tree_height, weather_wind, scene_time, flex);
+    vec2 breeze = vec2(sin(scene_time * 4.2 + VERTEX.y * 8.4 + tree_data.r * 8.6),
+                       cos(scene_time * 3.6 - VERTEX.x * 4.1 + tree_data.g * 9.0));
+    VERTEX.xz += breeze * min(length(weather_wind), 1.8) * 0.015 * clamp(length(VERTEX.xz), 0.0, 3.0);
 }
 
 void fragment() {
@@ -41,12 +38,12 @@ void fragment() {
     leaf *= (0.79 + 0.31 * tree_data.b) * (0.50 + 0.57 * shade);
     leaf = mix(vec3(0.071, 0.050, 0.028), leaf, foliage);
     vec3 world_normal = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
-    float snow = snowfall * smoothstep(0.16, 0.95, abs(world_normal.y) * 0.73 + pigment_density * 0.36)
+    float snow = weather_snowfall * smoothstep(0.16, 0.95, abs(world_normal.y) * 0.73 + pigment_density * 0.36)
         * (needle ? 0.86 : 0.64);
-    ALBEDO = mix(leaf * (1.0 - 0.29 * wetness), vec3(0.69, 0.76, 0.81), snow);
+    ALBEDO = mix(leaf * (1.0 - 0.29 * weather_wetness), vec3(0.69, 0.76, 0.81), snow);
     float cuticle_roughness = mix(0.73, 0.49, pigment_density) - (palm ? 0.07 : 0.0) + vein * 0.10;
-    ROUGHNESS = mix(mix(0.86, cuticle_roughness, foliage), 0.31, wetness * foliage);
-    SPECULAR = mix(0.22, 0.38 + wetness * 0.14, foliage);
+    ROUGHNESS = mix(mix(0.86, cuticle_roughness, foliage), 0.31, weather_wetness * foliage);
+    SPECULAR = mix(0.22, 0.38 + weather_wetness * 0.14, foliage);
     AO = mix(0.48, 1.0, shade);
     AO_LIGHT_AFFECT = 0.18;
 

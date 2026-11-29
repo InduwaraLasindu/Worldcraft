@@ -49,6 +49,21 @@ pub struct TerrainPoint {
     pub precipitation_mm: f64,
 }
 
+struct GridSample {
+    cells: [usize; 4],
+    u: f64,
+    v: f64,
+}
+
+impl GridSample {
+    fn read(&self, field: &[f32]) -> f64 {
+        let [a, b, c, d] = self.cells.map(|cell| f64::from(field[cell]));
+        let top = a + (b - a) * self.u;
+        let bottom = c + (d - c) * self.u;
+        top + (bottom - top) * self.v
+    }
+}
+
 #[derive(Debug)]
 pub enum TerrainRegionError {
     InvalidConfig,
@@ -195,6 +210,19 @@ impl TerrainRegion {
 
     /// Interpolate the padded field in absolute metres, including its edge nodes.
     pub fn sample(&self, x: f64, z: f64) -> Option<TerrainPoint> {
+        let grid = self.grid_sample(x, z)?;
+        Some(TerrainPoint {
+            height_m: grid.read(&self.elevation_m),
+            temperature_c: grid.read(&self.temperature_c),
+            precipitation_mm: grid.read(&self.precipitation_mm),
+        })
+    }
+
+    pub(crate) fn height_at(&self, x: f64, z: f64) -> Option<f64> {
+        Some(self.grid_sample(x, z)?.read(&self.elevation_m))
+    }
+
+    fn grid_sample(&self, x: f64, z: f64) -> Option<GridSample> {
         let gx = x / self.spacing_m;
         let gz = z / self.spacing_m;
         let [ox, oz] = self.origin_m.map(|origin| origin as f64 / self.spacing_m);
@@ -208,20 +236,11 @@ impl TerrainRegion {
         let (fx, fz) = (gx.floor(), gz.floor());
         let (ix, iz) = ((fx - ox) as usize, (fz - oz) as usize);
         let (nx, nz) = ((ix + 1).min(last), (iz + 1).min(last));
-        let (u, v) = (gx - fx, gz - fz);
-        let read = |field: &[f32]| {
-            let a = f64::from(field[iz * self.side + ix]);
-            let b = f64::from(field[iz * self.side + nx]);
-            let c = f64::from(field[nz * self.side + ix]);
-            let d = f64::from(field[nz * self.side + nx]);
-            let top = a + (b - a) * u;
-            let bottom = c + (d - c) * u;
-            top + (bottom - top) * v
-        };
-        Some(TerrainPoint {
-            height_m: read(&self.elevation_m),
-            temperature_c: read(&self.temperature_c),
-            precipitation_mm: read(&self.precipitation_mm),
+        let (top, bottom) = (iz * self.side, nz * self.side);
+        Some(GridSample {
+            cells: [top + ix, top + nx, bottom + ix, bottom + nx],
+            u: gx - fx,
+            v: gz - fz,
         })
     }
 
@@ -397,7 +416,7 @@ mod tests {
         assert!(west.talus_deposit_m.iter().any(|&value| value > 0.01));
         for along in (-1024..=0).step_by(11) {
             let position = along as f64 + 0.317;
-            for cross in [-12.3, -0.125, 0.0, 0.3, 12.1] {
+            for cross in [-96.0, -95.75, -12.3, -0.125, 0.0, 0.3, 12.1, 95.75, 96.0] {
                 assert_eq!(west.sample(cross, position), east.sample(cross, position));
                 assert_eq!(west.sample(position, cross), south.sample(position, cross));
             }

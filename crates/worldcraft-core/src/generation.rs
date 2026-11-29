@@ -241,7 +241,7 @@ impl Generator {
             0.0
         } else {
             let height = self.mix_regional(x, z, || match &self.landscape {
-                Some(landscape) => landscape.sample(x, z).height_m,
+                Some(landscape) => landscape.height(x, z),
                 None => self.cache.height(&self.settings, x, z),
             });
             self.water_landform(x, z, height)
@@ -345,21 +345,26 @@ impl Generator {
             return self.height(x, z);
         };
         let height = self.mix_regional(x, z, || {
-            landscape.resident_sample(x, z).map_or_else(
-                || landscape.estimated_elevation(x, z),
-                |point| point.height_m,
-            )
+            landscape
+                .resident_height(x, z)
+                .unwrap_or_else(|| landscape.estimated_elevation(x, z))
         });
         self.apply_height_edits(x, z, self.water_landform(x, z, height))
     }
     pub fn slope(&self, x: f64, z: f64) -> f64 {
-        let dx = (self.height(x + 1.0, z) - self.height(x - 1.0, z)) * 0.5;
-        let dz = (self.height(x, z + 1.0) - self.height(x, z - 1.0)) * 0.5;
+        let [dx, dz] = self.height_gradient(x, z);
         dx.hypot(dz)
     }
     pub fn normal(&self, x: f64, z: f64) -> [f32; 3] {
-        let dx = (self.height(x + 1.0, z) - self.height(x - 1.0, z)) * 0.5;
-        let dz = (self.height(x, z + 1.0) - self.height(x, z - 1.0)) * 0.5;
+        Self::gradient_normal(self.height_gradient(x, z))
+    }
+    pub(crate) fn height_gradient(&self, x: f64, z: f64) -> [f64; 2] {
+        [
+            (self.height(x + 1.0, z) - self.height(x - 1.0, z)) * 0.5,
+            (self.height(x, z + 1.0) - self.height(x, z - 1.0)) * 0.5,
+        ]
+    }
+    pub(crate) fn gradient_normal([dx, dz]: [f64; 2]) -> [f32; 3] {
         let l = (dx * dx + 1.0 + dz * dz).sqrt();
         [(-dx / l) as f32, (1.0 / l) as f32, (-dz / l) as f32]
     }
@@ -566,8 +571,17 @@ impl Generator {
         z: f64,
         cover: bool,
     ) -> ([f32; 4], f32, f32, [f32; 2]) {
-        let s = self.sample(x, z);
-        let blend = (self.version >= 3).then(|| self.biome_blend(x, z, &s));
+        self.surface_color_for_sample(x, z, &self.sample(x, z), self.slope(x, z), cover)
+    }
+    pub(crate) fn surface_color_for_sample(
+        &self,
+        x: f64,
+        z: f64,
+        s: &Sample,
+        slope: f64,
+        cover: bool,
+    ) -> ([f32; 4], f32, f32, [f32; 2]) {
+        let blend = (self.version >= 3).then(|| self.biome_blend(x, z, s));
         let weight = |biome| {
             blend
                 .as_ref()
@@ -591,10 +605,9 @@ impl Generator {
         let base = blend
             .as_ref()
             .map_or_else(|| s.biome.color(), |b| b.color());
-        let base = self.shoreline_pigment(&s, base, x, z);
+        let base = self.shoreline_pigment(s, base, x, z);
         let rock = [0.29, 0.27, 0.23];
         if self.version >= 2 {
-            let slope = self.slope(x, z);
             let rock_mix = smooth(0.55, 1.15, slope) as f32;
             let patch = geology::gradient(self.settings.seed ^ 313, x / 32.0, z / 32.0) as f32;
             let soil = match s.biome {
@@ -614,13 +627,13 @@ impl Generator {
             let canopy = if cover {
                 blend
                     .as_ref()
-                    .map_or(0.0, |b| self.canopy_cover(x, z, &s, b, slope))
+                    .map_or(0.0, |b| self.canopy_cover(x, z, s, b, slope))
             } else {
                 0.0
             };
             return (c, canopy, weight(Biome::Snow), substrate);
         }
-        let rock_mix = smooth(0.45, 1.25, self.slope(x, z)) as f32;
+        let rock_mix = smooth(0.45, 1.25, slope) as f32;
         let variation = 0.88 + self.noise(x / 18.0, z / 18.0, 110) as f32 * 0.12;
         let mut c = [1.0; 4];
         for i in 0..3 {

@@ -66,14 +66,16 @@ try {
   assert.equal(await page.locator('#scene-title').textContent(), 'Find a different shore.');
   await page.locator('#scene-image').evaluate(image => image.decode());
   await page.locator('#tab-coast').press('ArrowRight');
-  assert.equal(await page.locator('#tab-learned').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#tab-woodland').getAttribute('aria-selected'), 'true');
   assert.equal(await page.locator('#scene-counter').textContent(), '03 / 03');
   await page.locator('#scene-image').evaluate(image => image.decode());
-  await page.locator('#tab-learned').press('Home');
+  await page.locator('#tab-woodland').press('Home');
   assert.equal(await page.locator('#tab-alpine').getAttribute('aria-selected'), 'true');
   await page.locator('#scene-image').evaluate(image => image.decode());
-  assert.equal(await page.locator('[data-download=installer]').getAttribute('href'), 'https://github.com/InduwaraLasindu/Worldcraft/releases/download/v0.2.0-alpha.2-build.2/Worldcraft-Setup-0.2.0-alpha.2.exe');
-  assert((await page.locator('[data-download=portable]').getAttribute('href')).endsWith('.zip'));
+  assert.equal(await page.locator('[data-download=installer]').getAttribute('href'), 'https://github.com/InduwaraLasindu/Worldcraft/releases/download/v0.2.0-alpha.18/Worldcraft-Setup-0.2.0-alpha.18.exe');
+  assert.equal(await page.locator('[data-download=portable]').getAttribute('href'), 'https://github.com/InduwaraLasindu/Worldcraft/releases/download/v0.2.0-alpha.18/Worldcraft-v0.2.0-alpha.18-windows.zip');
+  assert.equal(await page.locator('[data-download=linux]').getAttribute('href'), 'https://github.com/InduwaraLasindu/Worldcraft/releases/download/v0.2.0-alpha.18/Worldcraft-v0.2.0-alpha.18-linux.zip');
+  assert.equal(await page.locator('#tab-woodland').count(), 1);
   await accessibility(page, 'Desktop');
   for (const width of [1440, 1024, 768]) {
     await page.setViewportSize({ width, height: 1000 });

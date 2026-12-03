@@ -9,8 +9,10 @@ assert.match(index, /<html lang="en">/);
 assert.match(index, /<title>Worldcraft/);
 assert.match(index, /name="viewport"/);
 assert.match(index, /Engineering alpha/i);
-assert.match(index, /installer is unsigned/);
-assert.match(index, /finite regional bake/);
+assert.match(index, /v0\.2\.0-alpha\.18/);
+assert.match(index, /stationary/);
+assert.match(index, /Hardware verification pending/);
+assert(!index.includes('v0.2.0-alpha.2'), 'Stale release copy');
 assert.equal((index.match(/<h1\b/g) || []).length, 1);
 const ids = [...index.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
 assert.equal(ids.length, new Set(ids).size, 'Duplicate element IDs');
@@ -36,4 +38,4 @@ for (const image of await readdir(join(root, 'assets'))) {
 }
 const js = await readFile(join(root, 'app.js'), 'utf8');
 assert(!/\b(?:eval|fetch|XMLHttpRequest)\s*\(/.test(js), 'Unexpected remote runtime dependency');
-console.log('Packaged HTML, anchors, three capture assets, metadata and project-relative links passed.');
+console.log('Packaged HTML, anchors, release capture assets, metadata and project-relative links passed.');

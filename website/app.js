@@ -31,27 +31,27 @@ if (menu && nav) {
 
 const scenes = {
   alpine: {
-    image: 'assets/cloud-alpine.png',
-    alt: 'Actual Worldcraft application showing an alpine valley with conifers and mountain ridges.',
-    label: 'Classical generation',
+    image: 'assets/alpine.png',
+    alt: 'Worldcraft alpha.18 alpine landscape.',
+    label: 'Regional terrain',
     title: 'Follow the ridgeline.',
-    description: 'A seeded alpine landscape, ready to explore on foot or in flight.',
+    description: 'Seeded alpine terrain with rocky headwalls and mountain lakes.',
     counter: '01 / 03'
   },
   coast: {
-    image: 'assets/cloud-coast.png',
-    alt: 'Actual Worldcraft application showing a tree-covered coastal island surrounded by water.',
-    label: 'Classical generation',
+    image: 'assets/estuary.png',
+    alt: 'Worldcraft alpha.18 tidal estuary landscape.',
+    label: 'Coastal terrain',
     title: 'Find a different shore.',
-    description: 'A coastal preset with procedural nature and an open horizon.',
+    description: 'An estuary with seeded waterways and depth-sensitive coastal shading.',
     counter: '02 / 03'
   },
-  learned: {
-    image: 'assets/alpha2-detailed-linux.png',
-    alt: 'Actual Worldcraft application showing the saved detailed AI highlands example with trees and rolling terrain.',
-    label: 'Optional AI terrain · finite regional bake',
-    title: 'Let the highlands unfold.',
-    description: 'The bundled detailed AI example. Explore saved relief without downloading models or running inference.',
+  woodland: {
+    image: 'assets/woodland.png',
+    alt: 'Worldcraft alpha.18 woodland landscape.',
+    label: 'Procedural vegetation',
+    title: 'Wander among the trees.',
+    description: 'Five tree families, directional foliage impostors and dense distance-scaled grass.',
     counter: '03 / 03'
   }
 };

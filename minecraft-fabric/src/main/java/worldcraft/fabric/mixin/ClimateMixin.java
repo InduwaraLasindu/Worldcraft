@@ -17,7 +17,8 @@ abstract class ClimateMixin {
     private static ClimateSettings worldcraft$enlargeRegions(Preset preset, Continent continent,
                                                              GeneratorContext context) {
         ClimateSettings original = preset.climate();
-        if (context.noiseLookup.get(WorldCraft.ALPINE).isEmpty()) {
+        if (context.noiseLookup.get(WorldCraft.ALPINE).isEmpty()
+                && context.noiseLookup.get(WorldCraft.ALPINE_STYLE).isEmpty()) {
             return original;
         }
         // The upstream editor clamps the input to 2000. Use a copy for this world only.

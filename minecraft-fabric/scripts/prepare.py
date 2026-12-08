@@ -4,6 +4,7 @@ import hashlib
 import json
 import pathlib
 import sys
+import tempfile
 import urllib.request
 import zipfile
 
@@ -11,6 +12,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEPS = ROOT / "dependencies"
 RTF = "https://github.com/Vladeezyy/reterraforged/releases/download/v0.0.35-1.21.11/"
 RTF_JAR = "reterraforged-0.0.35-fabric-1.21.11.jar"
+TD = "https://github.com/xandergos/terrain-diffusion-mc/releases/download/v2.2.0/"
+TD_JAR = "terrain-diffusion-mc-2.2.0-cpu+1.21.11.jar"
 WORLD_TOP = 576
 WORLD_DEPTH = 64
 
@@ -20,15 +23,24 @@ def fetch(name, url, digest):
     target = DEPS / name
     if not target.exists():
         request = urllib.request.Request(url, headers={"User-Agent": "WorldCraft-Fabric-build"})
-        with urllib.request.urlopen(request, timeout=60) as response:
-            contents = response.read(8 * 1024 * 1024 + 1)
-        if hashlib.sha256(contents).hexdigest() != digest:
-            raise ValueError(f"{name} checksum differs from the pinned file")
-        temporary = target.with_suffix(".download")
-        temporary.write_bytes(contents)
-        temporary.replace(target)
-    if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
-        raise ValueError(f"Remove {target} and fetch a clean copy")
+        temporary = None
+        try:
+            hash_ = hashlib.sha256()
+            with tempfile.NamedTemporaryFile(dir=DEPS, delete=False) as download:
+                temporary = pathlib.Path(download.name)
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    while piece := response.read(1024 * 1024):
+                        hash_.update(piece)
+                        download.write(piece)
+            if hash_.hexdigest() != digest:
+                raise ValueError(f"{name} checksum differs from the pinned file")
+            temporary.replace(target)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+    with target.open('rb') as existing:
+        if hashlib.file_digest(existing, 'sha256').hexdigest() != digest:
+            raise ValueError(f"Remove {target} and fetch a clean copy")
     return target
 
 
@@ -87,12 +99,13 @@ def extend_vertical_limits(value):
             extend_vertical_limits(subvalue)
 
 
-def write_pack(source, target):
+def write_pack(source, target, bridge=False):
     with zipfile.ZipFile(source) as original:
         files = {item.filename: original.read(item) for item in original.infolist()
                  if not item.is_dir() and "/neoforge/" not in item.filename}
     entries = {name: json.loads(contents) for name, contents in files.items()}
-    entries["pack.mcmeta"]["pack"]["description"] = "WorldCraft Alpine v1 | ReTerraForged + Terrain Diffusion"
+    name = "WorldCraft Alpine Bridge" if bridge else "WorldCraft Alpine v1"
+    entries["pack.mcmeta"]["pack"]["description"] = f"{name} | ReTerraForged + Terrain Diffusion"
     preset = entries["data/reterraforged/reterraforged/worldgen/preset/preset.json"]
     preset["world"]["properties"].update(worldHeight=WORLD_TOP, spawnType="ISLANDS")
     preset["world"]["continent"]["continentScale"] = 8900
@@ -115,7 +128,10 @@ def write_pack(source, target):
         if "/density_function/" in path or "/noise_settings/" in path:
             extend_vertical_limits(entry)
 
-    entries["data/worldcraft/reterraforged/worldgen/noise/alpine_v1.json"] = 1.0
+    marker = "terrain_diffusion_v1" if bridge else "alpine_v1"
+    entries[f"data/worldcraft/reterraforged/worldgen/noise/{marker}.json"] = 1.0
+    if bridge:
+        entries["data/worldcraft/reterraforged/worldgen/noise/alpine_style_v1.json"] = 1.0
     entries["data/worldcraft/worldgen/configured_feature/alpine_detail.json"] = {
         "type": "worldcraft:alpine_detail", "config": {}}
     entries["data/worldcraft/worldgen/placed_feature/alpine_detail.json"] = {
@@ -131,9 +147,10 @@ def write_pack(source, target):
         "type": "reterraforged:add", "step": "vegetal_decoration", "order": "prepend",
         "biomes": {"behavior": "whitelist", "biomes": alpine_biomes},
         "features": "worldcraft:alpine_detail"}
+    world_preset = "alpine_bridge" if bridge else "alpine"
     entries["data/minecraft/tags/worldgen/world_preset/normal.json"] = {
-        "replace": False, "values": ["worldcraft:alpine"]}
-    entries["data/worldcraft/worldgen/world_preset/alpine.json"] = {
+        "replace": False, "values": [f"worldcraft:{world_preset}"]}
+    entries[f"data/worldcraft/worldgen/world_preset/{world_preset}.json"] = {
         "dimensions": {
             "minecraft:overworld": {"type": "minecraft:overworld", "generator": {
                 "type": "minecraft:noise", "settings": "minecraft:overworld", "biome_source": {
@@ -154,10 +171,24 @@ def write_pack(source, target):
             out.write(path, f"licenses/{path.name}")
 
 
+def write_bridge_overlay(source, target):
+    # Copy the pack format metadata from the pinned RTF release, without overriding its registries.
+    with zipfile.ZipFile(source) as preset:
+        metadata = json.loads(preset.read("pack.mcmeta"))
+    metadata["pack"]["description"] = "WorldCraft Terrain Diffusion bridge for ReTerraForged presets"
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as pack:
+        pack.writestr("pack.mcmeta", json.dumps(metadata, indent=2) + "\n")
+        pack.writestr("data/worldcraft/reterraforged/worldgen/noise/terrain_diffusion_v1.json", "1.0\n")
+
+
 if __name__ == "__main__":
     fetch(RTF_JAR, RTF + RTF_JAR, "40c78344ac0a2ffcac5b9710f30c952c6036fa994694fc78eee0dc16964170aa")
     preset_zip = fetch("rtf-preset.zip", RTF + "reterraforged-preset-1.21.11.zip",
                        "5b490207c292186fbdef1c17996f9537278ed08ab5512293daa523229cdd5f6b")
+    fetch(TD_JAR, TD + TD_JAR.replace("+", "%2B"),
+          "953e5c461fb952bdc9e0f0a98ed17534bd2d090da31e7c42e17182636c6f97eb")
     output = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build/worldcraft-alpine-v1.zip"
     write_pack(preset_zip, output)
+    write_pack(preset_zip, output.with_name("worldcraft-alpine-bridge-v1.zip"), bridge=True)
+    write_bridge_overlay(preset_zip, output.with_name("worldcraft-bridge-v1.zip"))
     print(output)

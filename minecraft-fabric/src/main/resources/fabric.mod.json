@@ -3,7 +3,7 @@
   "id": "worldcraft_fabric",
   "version": "${version}",
   "name": "WorldCraft Fabric",
-  "description": "Terrain Diffusion relief and alpine detailing for a ReTerraForged world.",
+  "description": "Connects Terrain Diffusion's elevation pipeline to ReTerraForged world generation.",
   "environment": "*",
   "entrypoints": {"main": ["worldcraft.fabric.WorldCraft"]},
   "mixins": ["worldcraft-fabric.mixins.json"],
@@ -12,6 +12,7 @@
     "fabric-api": "*",
     "minecraft": "1.21.11",
     "java": ">=21",
-    "reterraforged": "0.0.35"
+    "reterraforged": "0.0.35",
+    "terrain-diffusion-mc": ["2.2.0-cpu", "2.2.0-cuda", "2.2.0-windows"]
   }
 }

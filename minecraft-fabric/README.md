@@ -1,23 +1,23 @@
 # WorldCraft Alpine for Fabric
 
-**Prototype 0.1.0-alpha.1 · Minecraft Java 1.21.11 · Java 21**
+**Prototype 0.1.0-alpha.2 · Minecraft Java 1.21.11 · Java 21**
 
-WorldCraft Alpine combines Terrain Diffusion's 22.5 MB coarse model with ReTerraForged: From the Ashes 0.0.35. It uses ReTerraForged's Overworld generator, river networks, lakes, climate and trees. WorldCraft blends learned regional relief into the terrain before ReTerraForged carves its waterways, enlarges the biome regions, and adds lithology, scree and three spruce silhouettes and spreading cherry crowns. The release target is a physically coherent, lightly fantastical landscape that feels composed from ground level and across a 128-chunk view.
+WorldCraft connects the original Terrain Diffusion mod to ReTerraForged: From the Ashes. It samples Terrain Diffusion's native coarse stage for regional elevation and blends it into ReTerraForged's terrain before its river pass. ReTerraForged provides the local detail, coastline, biomes, rivers, and lakes. WorldCraft uses the world's full 64-bit seed in a separate pipeline instance backed by Terrain Diffusion's shared model sessions. Full-resolution base and decoder inference remains experimental for live chunk generation.
 
 ## Play a new world
 
-1. Install Fabric Loader 0.18.6 or newer for Minecraft **1.21.11**, Fabric API for the same game version, and ReTerraForged: From the Ashes **0.0.35** for Fabric.
-2. Put the WorldCraft Fabric JAR in the instance's `mods` folder. The JAR includes the CPU inference runtime. If supplied, copy the `worldcraft-models` folder to the instance root. Otherwise WorldCraft downloads and verifies the pinned Terrain Diffusion checkpoint on first use.
-3. Open **Create New World**. If ReTerraForged applied its own default preset automatically, set its **World Generation** switch to **Vanilla** before adding the Alpine pack. Under **More → Data Packs**, open the pack folder and copy in `worldcraft-alpine-v1.zip`. Enable that datapack, and choose **WorldCraft Alpine** in the **World** tab.
-4. Use seed `231981` to reproduce the first server smoke test. Starting chunks may pause while the CPU generates the first regional tile. Unexplored regions can trigger another tile bake. Inferred tiles are reused across launches and the disk cache holds up to 128 tiles. Do not add or remove the Alpine datapack in a world you already play.
+1. Install Fabric Loader **0.18.6** or newer for Minecraft **1.21.11**, Fabric API **0.141.6+1.21.11**, ReTerraForged: From the Ashes **0.0.35** for Fabric, and the original Terrain Diffusion **2.2.0** for Fabric 1.21.11. Add the WorldCraft Fabric JAR to `mods`. Use one Terrain Diffusion JAR for your inference device. Terrain Diffusion downloads and validates roughly 2.3 GB of model assets on first launch, then builds its own optimized model cache.
+2. For the included alpine landscape, open **Create New World** and set ReTerraForged's **World Generation** switch to **Vanilla** before importing the pack. Under **More → Data Packs**, copy in and enable `worldcraft-alpine-bridge-v1.zip`. Pick **WorldCraft Alpine Bridge** on the **World** tab. The pack includes ReTerraForged's world settings and WorldCraft's cliffs, snow, scree, and custom trees.
+3. To use your own ReTerraForged preset instead, enable `worldcraft-bridge-v1.zip` alongside that preset. This small add-on only opts the preset into elevation blending. Enable one WorldCraft datapack per new world.
+4. New regions may take significant time to generate on CPU. Terrain Diffusion's CPU build automatically selects available CPU or CoreML inference. WorldCraft caches up to 128 elevation tiles per Terrain Diffusion release variant under `worldcraft-models/bridge-coarse-v1`.
 
-On a dedicated server, put the Alpine ZIP in `world/datapacks` before first boot and set `level-type=worldcraft:alpine` in `server.properties`. Use the same versions of Fabric API, ReTerraForged and WorldCraft. A standard seed is sufficient to regenerate this prototype on the same inference backend and generator version.
+On a dedicated server, put the alpine bridge ZIP in `world/datapacks` before first boot and set `level-type=worldcraft:alpine_bridge` in `server.properties`. Keep the datapacks and inference configuration fixed for a save. Existing Alpine v1 worlds can continue using alpha.1. With alpha.2 and the CPU build of Terrain Diffusion installed, retain the original `worldcraft-alpine-v1.zip` and `worldcraft-models` folder to keep the prior relief recipe. Switching an explored world to the bridge can produce chunk borders.
 
 ### Rendering and rivers
 
-Sodium, Iris, Distant Horizons and Voxy are optional. The versions selected for the compatibility checks are Sodium 0.8.12, Iris 1.10.8, Distant Horizons 3.4.0 and Voxy 0.2.16-beta, all for 1.21.11. Test Distant Horizons and Voxy separately. Use generated chunks as the initial source for distant rendering. Distant Horizons' native distant generator and SeedGen require separate agreement tests against actual WorldCraft chunks. The render distance goal is 128 chunks (2,048 blocks in each direction). Region spacing is 5,200 blocks and the actual biome boundary still follows climate, rivers and elevation. Long uninterrupted views depend on location.
+With Distant Horizons **3.4.0**, start with the **Pre-existing Only** chunk generator mode so it renders terrain the game has generated. Distant Horizons' native distant generation and SeedGen require separate agreement tests against actual bridge chunks. The alpine climate setting is 5,200 blocks, with boundaries shaped by climate, rivers, and elevation. Long uninterrupted views depend on location.
 
-This prototype uses ReTerraForged's rivers and lakes. Natural waterfalls with routed cave passages are release work. Compatibility with Streams Reflowing and third-party biome packs requires pairwise tests. The current decoration runs in selected vanilla biomes with vanilla blocks.
+The bridge leaves ReTerraForged's biome and decoration pipeline in place. Streams Reflowing, third-party biome packs, the DirectML and CUDA inference builds, and Voxy require their own runtime tests. The alpha remains pinned to Fabric 1.21.11.
 
 ## Build and verify
 
@@ -29,7 +29,7 @@ python3 scripts/prepare.py
 ./gradlew terrainCheck -PmodelDirectory=/path/to/worldcraft-models
 ```
 
-Build outputs are under `build/libs/`, and the opt-in pack is `build/worldcraft-alpine-v1.zip`. The Gradle check verifies region joins, cache eviction, on-disk reuse and corrupt-cache recovery. Pass a model directory to also exercise pinned-model inference, elevation shaping and seed repeatability. The standalone desktop project and its saved worlds use their own generator.
+Build outputs are under `build/libs/` and the three generated datapacks are under `build/`. The Gradle checks cover region joins, negative coordinates, cache eviction and recovery. Pass a model directory to check legacy coarse inference, elevation shaping, and seed repeatability. The original Terrain Diffusion mod supplies the runtime for actual bridge-world tests.
 
 ## Release plan
 

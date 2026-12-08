@@ -28,9 +28,9 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - name: Prepare the pinned ReTerraForged build and Alpine datapack
+      - name: Prepare the pinned upstream mods and WorldCraft datapacks
         run: python3 scripts/prepare.py
-      - name: Build and check the real Terrain Diffusion model
+      - name: Build and check terrain sampling and legacy inference
         run: ./gradlew build "-PmodelDirectory=$RUNNER_TEMP/worldcraft-models"
       - uses: actions/upload-artifact@v4
         with:
@@ -38,6 +38,8 @@ jobs:
           path: |
             minecraft-fabric/build/libs/*.jar
             minecraft-fabric/build/worldcraft-alpine-v1.zip
+            minecraft-fabric/build/worldcraft-alpine-bridge-v1.zip
+            minecraft-fabric/build/worldcraft-bridge-v1.zip
             minecraft-fabric/README.md
             minecraft-fabric/THIRD_PARTY_NOTICES.md
           if-no-files-found: error

@@ -11,6 +11,7 @@ public final class TerrainCheck {
 
     public static void main(String[] args) throws Exception {
         checkRegionalSampling();
+        checkBridgeSampling();
         checkPersistentCache();
         if (args.length > 0) {
             checkRealModel(Path.of(args[0]));
@@ -44,6 +45,29 @@ public final class TerrainCheck {
         require(relief.elevation(0, 0) == original && tiles.get() == before + 1,
                 "an evicted tile must regenerate deterministically");
         System.out.println("Regional sampling and bounded eviction passed");
+    }
+
+    private static void checkBridgeSampling() {
+        long seed = (1L << 32) + 231981;
+        int scale = TerrainDiffusionRelief.BLOCKS_PER_PIXEL;
+        LearnedRelief bridge = new LearnedRelief(seed, scale, 0, (requestedSeed, x, z) -> {
+            require(requestedSeed == seed, "bridge lost high seed bits");
+            int side = CoarseDiffusion.SIDE;
+            float[] region = new float[side * side];
+            for (int row = 0; row < side; row++) {
+                for (int column = 0; column < side; column++) {
+                    region[row * side + column] = (x + column) - 2 * (z + row);
+                }
+            }
+            return region;
+        });
+        for (int x : new int[]{-6145, -6144, -6143, -1, 0, 1, 6143, 6144, 6145}) {
+            for (int z : new int[]{-6145, -1, 0, 6144}) {
+                require(Math.abs(bridge.elevation(x, z) - (x - 2 * z) / (double) scale) < 0.000001,
+                        "bridge swapped axes or introduced a seam across a tile join");
+            }
+        }
+        System.out.println("Bridge sampling preserved the 64-bit seed and coordinates across tile boundaries");
     }
 
     private static void checkPersistentCache() throws Exception {

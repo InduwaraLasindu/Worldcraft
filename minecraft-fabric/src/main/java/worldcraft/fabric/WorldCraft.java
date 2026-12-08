@@ -8,13 +8,20 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import raccoonman.reterraforged.registries.RTFRegistries;
 import raccoonman.reterraforged.world.worldgen.noise.module.Noise;
 import worldcraft.fabric.terrain.CoarseDiffusion;
 
 public final class WorldCraft implements ModInitializer {
+    public static final Logger LOGGER = LoggerFactory.getLogger("WorldCraft");
     public static final ResourceKey<Noise> ALPINE = ResourceKey.create(RTFRegistries.NOISE,
             Identifier.fromNamespaceAndPath("worldcraft", "alpine_v1"));
+    public static final ResourceKey<Noise> TERRAIN_DIFFUSION = ResourceKey.create(RTFRegistries.NOISE,
+            Identifier.fromNamespaceAndPath("worldcraft", "terrain_diffusion_v1"));
+    public static final ResourceKey<Noise> ALPINE_STYLE = ResourceKey.create(RTFRegistries.NOISE,
+            Identifier.fromNamespaceAndPath("worldcraft", "alpine_style_v1"));
     private static CoarseDiffusion model;
 
     @Override

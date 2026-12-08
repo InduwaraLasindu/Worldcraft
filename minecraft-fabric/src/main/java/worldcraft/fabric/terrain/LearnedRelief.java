@@ -8,6 +8,8 @@ public final class LearnedRelief {
     private static final int PIXEL_BLOCKS = 128;
     private static final int CACHE_SIZE = 64;
     private final long seed;
+    private final int blocksPerPixel;
+    private final double originOffset;
     private final TileSource source;
     private final LinkedHashMap<TilePosition, Tile> cache = new LinkedHashMap<>(CACHE_SIZE, 0.75f, true);
     private final ThreadLocal<Window> lastWindow = new ThreadLocal<>();
@@ -17,13 +19,19 @@ public final class LearnedRelief {
     }
 
     LearnedRelief(long seed, TileSource source) {
+        this(seed, PIXEL_BLOCKS, STRIDE * 0.5, source);
+    }
+
+    LearnedRelief(long seed, int blocksPerPixel, double originOffset, TileSource source) {
         this.seed = seed;
+        this.blocksPerPixel = blocksPerPixel;
+        this.originOffset = originOffset;
         this.source = source;
     }
 
     public double elevation(float blockX, float blockZ) {
-        double x = blockX / PIXEL_BLOCKS + STRIDE * 0.5;
-        double z = blockZ / PIXEL_BLOCKS + STRIDE * 0.5;
+        double x = blockX / blocksPerPixel + originOffset;
+        double z = blockZ / blocksPerPixel + originOffset;
         int ix = (int) Math.floor(x / STRIDE);
         int iz = (int) Math.floor(z / STRIDE);
         double localX = x - (long) ix * STRIDE;

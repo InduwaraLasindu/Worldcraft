@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "worldcraft.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["HeightmapMixin", "ClimateMixin"],
+  "mixins": ["HeightmapMixin", "ClimateMixin", "RandomStateMixin", "TerrainDiffusionSpawnMixin", "TerrainDiffusionModelMixin"],
   "injectors": {"defaultRequire": 1}
 }

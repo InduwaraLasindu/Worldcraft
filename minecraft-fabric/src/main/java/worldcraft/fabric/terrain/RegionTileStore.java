@@ -26,7 +26,7 @@ final class RegionTileStore {
         this.directory = directory;
     }
 
-    float[] get(long seed, long x, long z, LearnedRelief.TileSource generator) {
+    synchronized float[] get(long seed, long x, long z, LearnedRelief.TileSource generator) {
         Path path = directory.resolve("r-" + Long.toHexString(seed) + "_" + x + "_" + z + ".tile");
         if (!disabled) {
             try {

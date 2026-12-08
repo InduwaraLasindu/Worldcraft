@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "worldcraft.fabric.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["HeightmapMixin", "ClimateMixin"],
+  "injectors": {"defaultRequire": 1}
+}

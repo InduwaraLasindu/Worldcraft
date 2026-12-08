@@ -9,6 +9,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import raccoonman.reterraforged.registries.RTFRegistries;
+import worldcraft.fabric.WorldCraft;
+import worldcraft.fabric.terrain.BridgeSettings;
 
 @Mixin(value = MinecraftServer.class, priority = 1500)
 abstract class TerrainDiffusionSpawnMixin {
@@ -20,7 +23,10 @@ abstract class TerrainDiffusionSpawnMixin {
                                                        CallbackInfo upstream, CallbackInfo handler) {
         String biomeSource = level.getChunkSource().getGenerator().getBiomeSource().getClass().getName();
         if (!biomeSource.equals("com.github.xandergos.terraindiffusionmc.world.TerrainDiffusionBiomeSource")) {
-            handler.cancel();
+            var noises = level.registryAccess().lookupOrThrow(RTFRegistries.NOISE);
+            if (noises.get(WorldCraft.TERRAIN_DIFFUSION).isEmpty() || BridgeSettings.read(noises).preserveGeneratorSpawn()) {
+                handler.cancel();
+            }
         }
     }
 }

@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'worldcraft'
-version = '0.1.0-alpha.2'
+version = '0.1.0-alpha.3'
 
 base {
     archivesName = 'worldcraft-fabric-1.21.11'
@@ -51,3 +51,11 @@ tasks.register('terrainCheck', JavaExec) {
 }
 
 tasks.named('check') { dependsOn terrainCheck }
+
+tasks.register('treeCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'worldcraft.fabric.TreeCatalogCheck'
+}
+
+tasks.named('check') { dependsOn treeCheck }

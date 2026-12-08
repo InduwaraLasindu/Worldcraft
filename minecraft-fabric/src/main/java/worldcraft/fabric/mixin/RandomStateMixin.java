@@ -15,6 +15,7 @@ import raccoonman.reterraforged.world.worldgen.GeneratorContext;
 import raccoonman.reterraforged.world.worldgen.RTFRandomState;
 import worldcraft.fabric.WorldCraft;
 import worldcraft.fabric.terrain.TerrainDiffusionRelief;
+import worldcraft.fabric.terrain.BridgeSettings;
 import worldcraft.fabric.terrain.WorldCraftHeightmap;
 
 // Apply after ReTerraForged has added its initialize method to RandomState.
@@ -37,7 +38,7 @@ abstract class RandomStateMixin {
         if (context != null && context.noiseLookup.get(WorldCraft.TERRAIN_DIFFUSION).isPresent()) {
             int ceiling = Math.min(worldcraft$top, context.preset.world().properties.worldHeight);
             ((WorldCraftHeightmap) (Object) context.generator.getHeightmap())
-                    .worldcraft$relief(new TerrainDiffusionRelief(worldcraft$seed, ceiling));
+                    .worldcraft$relief(new TerrainDiffusionRelief(worldcraft$seed, ceiling, BridgeSettings.read(context.noiseLookup)));
         }
     }
 }

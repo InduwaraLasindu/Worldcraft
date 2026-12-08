@@ -24,6 +24,11 @@ abstract class HeightmapMixin implements WorldCraftHeightmap {
         this.worldcraft$relief = relief;
     }
 
+    @Override
+    public Relief worldcraft$relief() {
+        return this.worldcraft$relief;
+    }
+
     @Inject(method = "make", at = @At("RETURN"))
     private static void worldcraft$attach(GeneratorContext context, CallbackInfoReturnable<Heightmap> callback) {
         if (context.noiseLookup.get(WorldCraft.ALPINE).isPresent()) {

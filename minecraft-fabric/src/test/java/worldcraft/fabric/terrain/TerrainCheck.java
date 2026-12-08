@@ -49,7 +49,7 @@ public final class TerrainCheck {
 
     private static void checkBridgeSampling() {
         long seed = (1L << 32) + 231981;
-        int scale = TerrainDiffusionRelief.BLOCKS_PER_PIXEL;
+        int scale = BridgeSettings.DEFAULT.blocksPerSample();
         LearnedRelief bridge = new LearnedRelief(seed, scale, 0, (requestedSeed, x, z) -> {
             require(requestedSeed == seed, "bridge lost high seed bits");
             int side = CoarseDiffusion.SIDE;

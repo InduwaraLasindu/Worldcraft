@@ -5,7 +5,11 @@
   "name": "WorldCraft Fabric",
   "description": "Connects Terrain Diffusion's elevation pipeline to ReTerraForged world generation.",
   "environment": "*",
-  "entrypoints": {"main": ["worldcraft.fabric.WorldCraft"]},
+  "entrypoints": {
+    "main": ["worldcraft.fabric.WorldCraft"],
+    "client": ["worldcraft.fabric.WorldCraftClient"],
+    "mixinsquared": ["worldcraft.fabric.SeedGenCompatibility"]
+  },
   "mixins": ["worldcraft-fabric.mixins.json"],
   "depends": {
     "fabricloader": ">=0.18.6",

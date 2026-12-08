@@ -39,7 +39,11 @@ jobs:
             minecraft-fabric/build/libs/*.jar
             minecraft-fabric/build/worldcraft-alpine-v1.zip
             minecraft-fabric/build/worldcraft-alpine-bridge-v1.zip
+            minecraft-fabric/build/worldcraft-alpine-bridge-v2.zip
             minecraft-fabric/build/worldcraft-bridge-v1.zip
+            minecraft-fabric/build/worldcraft-tree-catalog-v2.zip
+            minecraft-fabric/build/worldcraft-bridge-settings/
+            minecraft-fabric/config/worldcraft-compatibility.properties
             minecraft-fabric/README.md
             minecraft-fabric/THIRD_PARTY_NOTICES.md
           if-no-files-found: error

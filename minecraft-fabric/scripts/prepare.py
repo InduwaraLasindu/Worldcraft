@@ -99,7 +99,24 @@ def extend_vertical_limits(value):
             extend_vertical_limits(subvalue)
 
 
-def write_pack(source, target, bridge=False):
+def tree_entries(entries):
+    for feature in ("alpine_tree_v2", "alpine_scree"):
+        entries[f"data/worldcraft/worldgen/configured_feature/{feature}.json"] = {
+            "type": f"worldcraft:{feature}", "config": {}}
+        entries[f"data/worldcraft/worldgen/placed_feature/{feature}.json"] = {
+            "feature": f"worldcraft:{feature}", "placement": []}
+    entries["data/worldcraft/reterraforged/worldgen/noise/tree_catalog_v2.json"] = 1.0
+    tree_biomes = [f"minecraft:{name}" for name in (
+        "grove", "meadow", "taiga", "snowy_taiga", "old_growth_spruce_taiga", "old_growth_pine_taiga",
+        "forest", "birch_forest", "old_growth_birch_forest", "windswept_forest", "windswept_hills",
+        "snowy_slopes", "cherry_grove", "dark_forest", "swamp",
+    )]
+    entries["data/worldcraft/forge/biome_modifier/alpine_trees_v2.json"] = {
+        "type": "reterraforged:add", "step": "vegetal_decoration", "order": "prepend",
+        "biomes": {"behavior": "whitelist", "biomes": tree_biomes}, "features": "worldcraft:alpine_tree_v2"}
+
+
+def write_pack(source, target, bridge=False, trees=False):
     with zipfile.ZipFile(source) as original:
         files = {item.filename: original.read(item) for item in original.infolist()
                  if not item.is_dir() and "/neoforge/" not in item.filename}
@@ -146,7 +163,9 @@ def write_pack(source, target, bridge=False):
     entries["data/worldcraft/forge/biome_modifier/alpine_detail.json"] = {
         "type": "reterraforged:add", "step": "vegetal_decoration", "order": "prepend",
         "biomes": {"behavior": "whitelist", "biomes": alpine_biomes},
-        "features": "worldcraft:alpine_detail"}
+        "features": "worldcraft:alpine_scree" if trees else "worldcraft:alpine_detail"}
+    if trees:
+        tree_entries(entries)
     world_preset = "alpine_bridge" if bridge else "alpine"
     entries["data/minecraft/tags/worldgen/world_preset/normal.json"] = {
         "replace": False, "values": [f"worldcraft:{world_preset}"]}
@@ -171,14 +190,43 @@ def write_pack(source, target, bridge=False):
             out.write(path, f"licenses/{path.name}")
 
 
-def write_bridge_overlay(source, target):
+def overlay_metadata(source, description):
     # Copy the pack format metadata from the pinned RTF release, without overriding its registries.
     with zipfile.ZipFile(source) as preset:
         metadata = json.loads(preset.read("pack.mcmeta"))
-    metadata["pack"]["description"] = "WorldCraft Terrain Diffusion bridge for ReTerraForged presets"
+    metadata["pack"]["description"] = description
+    return metadata
+
+
+def write_bridge_overlay(source, target):
+    metadata = overlay_metadata(source, "WorldCraft Terrain Diffusion bridge for ReTerraForged presets")
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as pack:
         pack.writestr("pack.mcmeta", json.dumps(metadata, indent=2) + "\n")
         pack.writestr("data/worldcraft/reterraforged/worldgen/noise/terrain_diffusion_v1.json", "1.0\n")
+
+
+def write_tree_overlay(source, target):
+    entries = {"pack.mcmeta": overlay_metadata(source, "WorldCraft tree catalog for ReTerraForged presets")}
+    tree_entries(entries)
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as pack:
+        for name, value in entries.items():
+            pack.writestr(name, json.dumps(value, indent=2) + "\n")
+
+
+def write_settings_overlay(source, directory):
+    settings_path = directory / "data/worldcraft/reterraforged/worldgen/noise/bridge_settings.json"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    (directory / "pack.mcmeta").write_text(json.dumps(
+        overlay_metadata(source, "Editable WorldCraft bridge settings"), indent=2) + "\n")
+    if not settings_path.exists():
+        settings = {
+            "type": "worldcraft:bridge_settings", "blocks_per_sample": 128,
+            "mountain_blend": 0.58, "lowland_blend": 0.28, "vertical_scale": 1.0,
+            "coast_buffer": 5, "coast_fade": 36, "biome_region_size": -1,
+            "preserve_generator_spawn": True, "tree_density": 0.65,
+            "tree_min_height": 3, "tree_max_height": 25,
+        }
+        settings_path.write_text(json.dumps(settings, indent=2) + "\n")
 
 
 if __name__ == "__main__":
@@ -190,5 +238,8 @@ if __name__ == "__main__":
     output = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build/worldcraft-alpine-v1.zip"
     write_pack(preset_zip, output)
     write_pack(preset_zip, output.with_name("worldcraft-alpine-bridge-v1.zip"), bridge=True)
+    write_pack(preset_zip, output.with_name("worldcraft-alpine-bridge-v2.zip"), bridge=True, trees=True)
     write_bridge_overlay(preset_zip, output.with_name("worldcraft-bridge-v1.zip"))
+    write_tree_overlay(preset_zip, output.with_name("worldcraft-tree-catalog-v2.zip"))
+    write_settings_overlay(preset_zip, output.with_name("worldcraft-bridge-settings"))
     print(output)

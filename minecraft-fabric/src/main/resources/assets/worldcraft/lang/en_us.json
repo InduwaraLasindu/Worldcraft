@@ -1,1 +1,4 @@
-{"generator.worldcraft.alpine": "WorldCraft Alpine"}
+{
+  "generator.worldcraft.alpine": "WorldCraft Alpine",
+  "generator.worldcraft.alpine_bridge": "WorldCraft Alpine Bridge"
+}

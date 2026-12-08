@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'worldcraft'
-version = '0.1.0-alpha.1'
+version = '0.1.0-alpha.3'
 
 base {
     archivesName = 'worldcraft-fabric-1.21.11'
@@ -11,6 +11,7 @@ base {
 
 repositories {
     mavenCentral()
+    maven { url = 'https://maven.bawnorton.com/releases' }
 }
 
 dependencies {
@@ -19,8 +20,12 @@ dependencies {
     modImplementation 'net.fabricmc:fabric-loader:0.18.6'
     modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.6+1.21.11'
     modImplementation files('dependencies/reterraforged-0.0.35-fabric-1.21.11.jar')
-    implementation 'com.microsoft.onnxruntime:onnxruntime:1.20.0'
-    include 'com.microsoft.onnxruntime:onnxruntime:1.20.0'
+    // The pipeline API does not expose Minecraft types. The released JAR has a
+    // density method alias that conflicts with Loom's remapping of mod dependencies.
+    compileOnly files('dependencies/terrain-diffusion-mc-2.2.0-cpu+1.21.11.jar')
+    include(implementation(annotationProcessor('com.github.bawnorton.mixinsquared:mixinsquared-fabric:0.3.9')))
+    compileOnly 'com.microsoft.onnxruntime:onnxruntime:1.20.0'
+    testImplementation 'com.microsoft.onnxruntime:onnxruntime:1.20.0'
 }
 
 java {
@@ -46,3 +51,11 @@ tasks.register('terrainCheck', JavaExec) {
 }
 
 tasks.named('check') { dependsOn terrainCheck }
+
+tasks.register('treeCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'worldcraft.fabric.TreeCatalogCheck'
+}
+
+tasks.named('check') { dependsOn treeCheck }

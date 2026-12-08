@@ -1,6 +1,6 @@
 package worldcraft.fabric.terrain;
 
-public final class AlpineRelief {
+public final class AlpineRelief implements Relief {
     private final long seed;
     private final LearnedRelief learned;
     private final int ceiling;
@@ -11,6 +11,7 @@ public final class AlpineRelief {
         this.learned = new LearnedRelief(seed, model);
     }
 
+    @Override
     public float shape(float stockY, int seaLevel, boolean mountain, float x, float z) {
         double stockRise = stockY - seaLevel;
         if (stockRise <= 5.0) {

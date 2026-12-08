@@ -9,6 +9,7 @@ import raccoonman.reterraforged.world.worldgen.GeneratorContext;
 import raccoonman.reterraforged.world.worldgen.cell.climate.Climate;
 import raccoonman.reterraforged.world.worldgen.cell.continent.Continent;
 import worldcraft.fabric.WorldCraft;
+import worldcraft.fabric.terrain.BridgeSettings;
 
 @Mixin(value = Climate.class, remap = false)
 abstract class ClimateMixin {
@@ -17,12 +18,17 @@ abstract class ClimateMixin {
     private static ClimateSettings worldcraft$enlargeRegions(Preset preset, Continent continent,
                                                              GeneratorContext context) {
         ClimateSettings original = preset.climate();
-        if (context.noiseLookup.get(WorldCraft.ALPINE).isEmpty()) {
+        boolean legacy = context.noiseLookup.get(WorldCraft.ALPINE).isPresent();
+        boolean bridge = context.noiseLookup.get(WorldCraft.TERRAIN_DIFFUSION).isPresent();
+        boolean alpine = context.noiseLookup.get(WorldCraft.ALPINE_STYLE).isPresent();
+        int chosen = bridge ? BridgeSettings.read(context.noiseLookup).biomeRegionSize() : -1;
+        int size = chosen < 0 ? (legacy || alpine ? 5200 : 0) : chosen;
+        if (size == 0) {
             return original;
         }
         // The upstream editor clamps the input to 2000. Use a copy for this world only.
-        ClimateSettings alpine = original.copy();
-        alpine.biomeShape.biomeSize = 5200;
-        return alpine;
+        ClimateSettings adjusted = original.copy();
+        adjusted.biomeShape.biomeSize = size;
+        return adjusted;
     }
 }

@@ -26,9 +26,15 @@ final class AlpineDetailFeature extends Feature<NoneFeatureConfiguration> {
     private static final BlockState BLOSSOM_LOG = Blocks.CHERRY_LOG.defaultBlockState();
     private static final BlockState BLOSSOM_LEAVES = Blocks.CHERRY_LEAVES.defaultBlockState()
             .setValue(LeavesBlock.PERSISTENT, true);
+    private final boolean trees;
 
     AlpineDetailFeature() {
+        this(true);
+    }
+
+    AlpineDetailFeature(boolean trees) {
         super(NoneFeatureConfiguration.CODEC);
+        this.trees = trees;
     }
 
     @Override
@@ -52,7 +58,7 @@ final class AlpineDetailFeature extends Feature<NoneFeatureConfiguration> {
             int slope = Math.abs(ground(level, x - 2, z) - ground(level, x + 2, z))
                     + Math.abs(ground(level, x, z - 2) - ground(level, x, z + 2));
             boolean blossom = attempt == 0 && level.getBiome(pos).is(Biomes.CHERRY_GROVE);
-            if (attempt == 0 && y < (blossom ? 310 : 232) && slope <= 5 && substrate.is(BlockTags.DIRT)
+            if (trees && attempt == 0 && y < (blossom ? 310 : 232) && slope <= 5 && substrate.is(BlockTags.DIRT)
                     && random.nextFloat() < 0.52f) {
                 placed |= blossom ? growBlossom(level, pos.above(), random) : growPine(level, pos.above(), random);
             } else if (slope <= 13 && (substrate.is(BlockTags.DIRT) || substrate.is(Blocks.STONE)

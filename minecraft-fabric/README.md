@@ -1,23 +1,42 @@
 # WorldCraft Alpine for Fabric
 
-**Prototype 0.1.0-alpha.1 · Minecraft Java 1.21.11 · Java 21**
+**Prototype 0.1.0-alpha.3 · Minecraft Java 1.21.11 · Java 21**
 
-WorldCraft Alpine combines Terrain Diffusion's 22.5 MB coarse model with ReTerraForged: From the Ashes 0.0.35. It uses ReTerraForged's Overworld generator, river networks, lakes, climate and trees. WorldCraft blends learned regional relief into the terrain before ReTerraForged carves its waterways, enlarges the biome regions, and adds lithology, scree and three spruce silhouettes and spreading cherry crowns. The release target is a physically coherent, lightly fantastical landscape that feels composed from ground level and across a 128-chunk view.
+WorldCraft connects the original Terrain Diffusion mod to ReTerraForged: From the Ashes. It samples Terrain Diffusion's native coarse stage for regional elevation and blends it into ReTerraForged's terrain before its river pass. ReTerraForged provides the local detail, coastline, biomes, rivers, and lakes. WorldCraft uses the world's full 64-bit seed in a separate pipeline instance backed by Terrain Diffusion's shared model sessions. Full-resolution base and decoder inference remains experimental for live chunk generation.
 
 ## Play a new world
 
-1. Install Fabric Loader 0.18.6 or newer for Minecraft **1.21.11**, Fabric API for the same game version, and ReTerraForged: From the Ashes **0.0.35** for Fabric.
-2. Put the WorldCraft Fabric JAR in the instance's `mods` folder. The JAR includes the CPU inference runtime. If supplied, copy the `worldcraft-models` folder to the instance root. Otherwise WorldCraft downloads and verifies the pinned Terrain Diffusion checkpoint on first use.
-3. Open **Create New World**. If ReTerraForged applied its own default preset automatically, set its **World Generation** switch to **Vanilla** before adding the Alpine pack. Under **More → Data Packs**, open the pack folder and copy in `worldcraft-alpine-v1.zip`. Enable that datapack, and choose **WorldCraft Alpine** in the **World** tab.
-4. Use seed `231981` to reproduce the first server smoke test. Starting chunks may pause while the CPU generates the first regional tile. Unexplored regions can trigger another tile bake. Inferred tiles are reused across launches and the disk cache holds up to 128 tiles. Do not add or remove the Alpine datapack in a world you already play.
+1. Install Fabric Loader **0.18.6** or newer for Minecraft **1.21.11**, Fabric API **0.141.6+1.21.11**, ReTerraForged: From the Ashes **0.0.35** for Fabric, and the original Terrain Diffusion **2.2.0** for Fabric 1.21.11. Add the WorldCraft Fabric JAR to `mods`. Use one Terrain Diffusion JAR for your inference device. Terrain Diffusion downloads and validates roughly 2.3 GB of model assets on first launch, then builds its own optimized model cache.
+2. For the included alpine landscape, open **Create New World** and set ReTerraForged's **World Generation** switch to **Vanilla** before importing the pack. Under **More → Data Packs**, copy in and enable `worldcraft-alpine-bridge-v2.zip`. Pick **WorldCraft Alpine Bridge** on the **World** tab. Try seed `231981` for a mountain spawn.
+3. To use your own ReTerraForged preset, enable `worldcraft-bridge-v1.zip` alongside it. Add `worldcraft-tree-catalog-v2.zip` if you want the new trees with that preset. The alpine v2 pack already includes the tree catalog.
+4. New regions may take significant time to generate on CPU. Terrain Diffusion's CPU build automatically selects available CPU or CoreML inference. WorldCraft caches up to 128 elevation tiles per Terrain Diffusion release variant under `worldcraft-models/bridge-coarse-v1`.
 
-On a dedicated server, put the Alpine ZIP in `world/datapacks` before first boot and set `level-type=worldcraft:alpine` in `server.properties`. Use the same versions of Fabric API, ReTerraForged and WorldCraft. A standard seed is sufficient to regenerate this prototype on the same inference backend and generator version.
+On a dedicated server, put the alpine bridge ZIP in `world/datapacks` before first boot and set `level-type=worldcraft:alpine_bridge` in `server.properties`. Keep the original datapacks in older worlds to preserve their terrain and tree generation. Changes to scale, relief or biome size apply to newly generated chunks and can create borders in explored worlds.
+
+## Customize a new world
+
+Copy the `worldcraft-bridge-settings` folder into the new world's datapack folder. Edit `data/worldcraft/reterraforged/worldgen/noise/bridge_settings.json` inside that folder, then enable the settings pack alongside the bridge pack or the separate tree catalog. These values are scoped to that save. The two packs can be enabled through **More → Data Packs** when creating the world.
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `blocks_per_sample` | `128` | Horizontal Terrain Diffusion scale from `32` to `1024`. `256` makes learned landforms twice as wide as the default. |
+| `vertical_scale` | `1.0` | Learned elevation amplitude from `0` to `4`, before ReTerraForged blending. |
+| `mountain_blend`, `lowland_blend` | `0.58`, `0.28` | How strongly learned elevation shapes each terrain class, from `0` to `1`. Two zero values disable learned relief. |
+| `coast_buffer`, `coast_fade` | `5`, `36` | Blocks above sea level protected from the blend, and how gradually blending starts beyond that buffer. |
+| `biome_region_size` | `-1` | `-1` inherits the bridge preset's biome size. `0` uses the ReTerraForged setting. Positive values set the size directly. |
+| `preserve_generator_spawn` | `true` | Keeps ReTerraForged in charge of spawn. `false` allows Terrain Diffusion's spawn search, which uses its own terrain model. |
+| `tree_density` | `0.65` | Chance of a custom tree attempt per eligible chunk, from `0` to `1`. Vanilla vegetation still uses the biome's normal rules. |
+| `tree_min_height`, `tree_max_height` | `3`, `25` | Include tree size classes within the range. The catalog uses nominal sizes `3`, `6`, `9`, `13`, `17`, `21`, and `25`. |
+
+The v2 catalog contains 56 variants across fir, wind pine, birch, aspen, oak, dark oak, cherry, and willow. The biome picks the palette. Trees check for solid ground and fit inside their source chunk. Press **F3** to see bridge activity, the effective horizontal scale, tile requests, completed inferences, the last inference time, and the tree catalog status.
 
 ### Rendering and rivers
 
-Sodium, Iris, Distant Horizons and Voxy are optional. The versions selected for the compatibility checks are Sodium 0.8.12, Iris 1.10.8, Distant Horizons 3.4.0 and Voxy 0.2.16-beta, all for 1.21.11. Test Distant Horizons and Voxy separately. Use generated chunks as the initial source for distant rendering. Distant Horizons' native distant generator and SeedGen require separate agreement tests against actual WorldCraft chunks. The render distance goal is 128 chunks (2,048 blocks in each direction). Region spacing is 5,200 blocks and the actual biome boundary still follows climate, rivers and elevation. Long uninterrupted views depend on location.
+With Distant Horizons **3.4.0**, start with **Pre-existing Only** so it renders terrain the game has generated. The alpine climate setting is 5,200 blocks by default, with boundaries shaped by climate, rivers, and elevation.
 
-This prototype uses ReTerraForged's rivers and lakes. Natural waterfalls with routed cave passages are release work. Compatibility with Streams Reflowing and third-party biome packs requires pairwise tests. The current decoration runs in selected vanilla biomes with vanilla blocks.
+WorldCraft checks for a known SeedGen mismatch with Distant Horizons. When SeedGen expects a `HashMap` and the installed Distant Horizons build uses a different field type, WorldCraft disables SeedGen's Distant Horizons integration and preserves Distant Horizons' built-in generator. The F3 screen reports this decision. The included `config/worldcraft-compatibility.properties` file uses `seedgen_integration=auto`. Set it to `off` to disable the integration regardless of version, then restart Minecraft. With alpha.2, remove or disable the SeedGen mod in the launcher to avoid this failure.
+
+The bridge leaves ReTerraForged's biome and decoration pipeline in place. Streams Reflowing, third-party biome packs, the DirectML and CUDA inference builds, and Voxy require their own runtime tests. The alpha remains pinned to Fabric 1.21.11.
 
 ## Build and verify
 
@@ -29,7 +48,7 @@ python3 scripts/prepare.py
 ./gradlew terrainCheck -PmodelDirectory=/path/to/worldcraft-models
 ```
 
-Build outputs are under `build/libs/`, and the opt-in pack is `build/worldcraft-alpine-v1.zip`. The Gradle check verifies region joins, cache eviction, on-disk reuse and corrupt-cache recovery. Pass a model directory to also exercise pinned-model inference, elevation shaping and seed repeatability. The standalone desktop project and its saved worlds use their own generator.
+Build outputs are under `build/libs/`, with the generated datapacks and settings folder under `build/`. The Gradle checks cover 56 distinct tree geometries, region joins, negative coordinates, cache eviction and recovery. Pass a model directory to check legacy coarse inference, elevation shaping, and seed repeatability. The original Terrain Diffusion mod supplies the runtime for actual bridge-world tests.
 
 ## Release plan
 
